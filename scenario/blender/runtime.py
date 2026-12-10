@@ -538,6 +538,15 @@ def ensure_job_session():
                 preview_waveform=waveform_spec(),
                 spend=session_spend(state.job_store.scope),
             )
+        except (StoreError, OSError) as error:
+            # Callers report a ScenarioError's reason; say why the storage cannot open.
+            adapter.close()
+            reason = (
+                str(error)
+                if isinstance(error, StoreError)
+                else "Local job storage is unavailable; preserve existing data for recovery"
+            )
+            raise ScenarioError(0, reason) from None
         except BaseException:
             adapter.close()
             raise

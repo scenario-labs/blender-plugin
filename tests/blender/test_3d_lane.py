@@ -149,6 +149,15 @@ class ThreeDLaneTests(unittest.TestCase):
             "VIEWPORT", [s[0] for s in props.addable_sources_for("3d")]
         )  # never an image capture on a mesh input
 
+    def test_upload_file_browser_lists_only_the_input_kind_formats(self):
+        uploads = submodule("blender.reference_uploads")
+        mesh, image = uploads.file_filter("3d").split(";"), uploads.file_filter("image").split(";")
+        self.assertIn("*.glb", mesh)
+        self.assertNotIn("*.jpg", mesh)  # an image is not offered for a 3D input
+        self.assertIn("*.jpg", image)
+        self.assertNotIn("*.glb", image)
+        self.assertEqual(uploads.file_filter(None), "")
+
     def test_selected_mesh_attaches_to_a_text_to_motion_character_input(self):
         # Uthana Text to Motion is txt23d with an optional character mesh (characterFile, kind 3d). Selecting a mesh
         # and adding it must reach the inference as that param, exported like edit3d does.

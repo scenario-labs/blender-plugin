@@ -68,6 +68,11 @@ class UploadNotStarted(ScenarioError):
     """Local validation or queue admission failed before any task was accepted."""
 
 
+def file_filter(kind):
+    """File browser filter listing the formats an input of this kind uploads ("" when unknown)."""
+    return ";".join("*" + suffix for suffix in _REFERENCE_TYPES.get(kind, ()))
+
+
 def note_chosen_file(path):
     """Remember a file the user chose in one of the extension's file fields (main thread).
 

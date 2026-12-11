@@ -217,6 +217,9 @@ def _network_poll(cls, context):
     return runtime.online() and runtime.credentials().valid and not probe_mode()
 
 
+_ANY_REFERENCE = "*.png;*.jpg;*.jpeg;*.webp;*.mp4;*.mov;*.webm;*.glb;*.fbx;*.obj"
+
+
 class SCENARIO_OT_add_reference(bpy.types.Operator):
     bl_idname = "scenario.add_reference"
     bl_label = "Add reference"
@@ -227,12 +230,16 @@ class SCENARIO_OT_add_reference(bpy.types.Operator):
         items=props.REFERENCE_SOURCES, default="FILE"
     )  # the UI offers only the kind-appropriate subset
     filepath: StringProperty(subtype="FILE_PATH")
-    filter_glob: StringProperty(
-        default="*.png;*.jpg;*.jpeg;*.webp;*.mp4;*.mov;*.webm;*.glb;*.fbx;*.obj", options={"HIDDEN"}
-    )
+    filter_glob: StringProperty(default=_ANY_REFERENCE, options={"HIDDEN"})
 
     def invoke(self, context, event):
         if self.source == "FILE":
+            from . import reference_form, reference_uploads
+
+            # Only the formats this input uploads: a 3D input does not list images.
+            lane_state = context.scene.scenario.lane_state(self.lane)
+            kind = lane_state and reference_form.input_kind(lane_state, self.param_name)
+            self.filter_glob = reference_uploads.file_filter(kind) or _ANY_REFERENCE
             context.window_manager.fileselect_add(self)
             return {"RUNNING_MODAL"}
         return self.execute(context)

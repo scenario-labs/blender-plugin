@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 import bpy
 
 from ..core.api.errors import ScenarioError
+from ..core.api.sdk_adapter import AdapterError
 from ..core.jobs import failures
 from ..core.jobs.store import JobState
 from . import file_state
@@ -267,8 +268,7 @@ class PromptJobs:
             except Exception as error:
                 item.task = None
                 item.phase = "ERROR"
-                # Only a ScenarioError carries a reason meant for display.
-                reason = error.reason if isinstance(error, ScenarioError) else ""
+                reason = _display_reason(error)
                 item.error = (
                     self._stopped(item.request_id, reason)
                     if item.request_id
@@ -303,6 +303,18 @@ class PromptJobs:
         if reason:
             return f"Prompt action stopped: {reason}"
         return "Prompt action stopped; inspect the saved job"
+
+
+def _display_reason(error):
+    """Text written for display: a ScenarioError's reason or the adapter's sanitized message.
+
+    Any other exception text stays hidden; it may quote a response or a path.
+    """
+    if isinstance(error, ScenarioError):
+        return error.reason
+    if isinstance(error, AdapterError):
+        return str(error)
+    return ""
 
 
 def _observe_failure(snapshot):

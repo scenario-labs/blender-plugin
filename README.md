@@ -262,6 +262,8 @@ and the extension manifest declare GPL-3.0-or-later, and the extension ZIP
 includes the same GPL text. Bundled dependencies, adopted sources and assets
 retain their original licences and notices; see the
 [SDK bundle](docs/SDK_BUNDLE.md) and [source adoption](docs/STUDIO_ADOPTION.md).
+The published agent skills in `skills/` are MIT-licensed; see
+[LICENSES/MIT.txt](LICENSES/MIT.txt).
 The [bundled icon notice](scenario/icons/README.md) records the generator, the
 font option and the icons' first-party design origin. Scenario Inc. made the
 exploration gallery covers (`docs/images/exploration-*.png`) and also publishes

@@ -111,6 +111,7 @@ policy.
 
 By submitting an original contribution you agree that it is licensed under
 GPL-3.0-or-later, the licence of this repository (inbound = outbound).
+Contributions to the published skills in `skills/` are MIT, like those files.
 You keep the copyright in your work: there is no copyright assignment, no CLA
 and no DCO sign-off. Existing history is not re-signed.
 

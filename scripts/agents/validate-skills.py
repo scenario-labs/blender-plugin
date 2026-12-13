@@ -8,7 +8,7 @@
 # SPDX-FileCopyrightText: 2026 Scenario Inc.
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Validate canonical skills and check or repair agent compatibility links."""
+"""Validate canonical and published skills and check or repair agent compatibility links."""
 
 from __future__ import annotations
 
@@ -205,6 +205,20 @@ def collect_links(root: Path) -> tuple[dict[Path, Path], list[str]]:
     return expected, errors
 
 
+def check_published(root: Path) -> list[str]:
+    """Hold skills published in skills/ to the reference validation, without local extensions."""
+    errors: list[str] = []
+    published = root / "skills"
+    for folder in sorted(published.iterdir()) if published.is_dir() else []:
+        entry = folder / "SKILL.md"
+        shown = folder.relative_to(root).as_posix()
+        if folder.is_symlink() or not folder.is_dir() or entry.is_symlink() or not entry.is_file():
+            errors.append(f"{shown}: expected a real skill directory and SKILL.md")
+            continue
+        errors.extend(f"{shown}: {problem}" for problem in validate(folder))
+    return errors
+
+
 def check_link(root: Path, target: Path, source: Path, *, sync: bool) -> list[str]:
     """Repair only symlinks; handwritten compatibility files are never overwritten."""
     relative = os.path.relpath(source, target.parent)
@@ -224,6 +238,7 @@ def check_link(root: Path, target: Path, source: Path, *, sync: bool) -> list[st
 def check(root: Path, *, sync: bool = False) -> list[str]:
     """Validate skills, canonical rulebook ownership and every compatibility entry."""
     expected, errors = collect_links(root)
+    errors.extend(check_published(root))
     errors.extend(check_instruction_budget(root))
     if errors:
         return errors

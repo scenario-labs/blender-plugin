@@ -5,6 +5,7 @@ argument-hint: "<prnumber>"
 disable-model-invocation: true
 metadata:
   claude-command: "download-artifacts"
+  internal: "true"
 ---
 
 Arguments: `<prnumber>`. In Codex, use the arguments supplied with the skill

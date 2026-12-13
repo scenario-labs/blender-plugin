@@ -18,8 +18,9 @@ Repositories) or from a ZIP on the
 extension's preferences: the agent never handles them. Blender's Allow Online Access must be on.
 
 The extension runs a local MCP server, `scenario-blender`, at `http://127.0.0.1:9876/mcp` (JSON-RPC
-over HTTP POST with a bearer token, no SSE). When 9876 is busy it tries the next three ports, so the
-URL to use is the one shown in Scenario > Agents (MCP). Scene tools run on Blender's main thread.
+over HTTP POST with no credential, no SSE). It uses only the MCP Port preference: when another
+program holds that port the server stays stopped and the panel names the port, so the URL to use is
+the one shown in Scenario > Agents (MCP). Scene tools run on Blender's main thread.
 Every tool and parameter here comes from the extension's tool reference,
 [docs/MCP.md](https://github.com/scenario-labs/blender-plugin/blob/main/docs/MCP.md); `tools/list`
 carries each tool's full guidance. Local names are verb-first (`list_models`, `job_status`) and
@@ -36,29 +37,24 @@ the gap.
 
 ## Setup
 
-The token is generated the first time the server starts in a Blender session, held only in memory,
-and changes after every restart: a 401 means it is stale, so copy the setup again from the Agents
-(MCP) panel. It is a secret, separate from the API key: never paste it, or a copied snippet, into an
-issue, transcript or screenshot. The client must run on the same machine, since `127.0.0.1` is
-loopback, and must use that address: another host name returns 403 `forbidden host`.
+The server needs no credential: any program on the same computer can call every tool, and a client
+that still sends an `Authorization` header is served the same way. The client must run on the same
+machine, since `127.0.0.1` is loopback, and must use that address: another host name returns 403
+`forbidden host`.
 
 Claude Code:
 
 ```sh
-claude mcp add --transport http scenario-blender http://127.0.0.1:9876/mcp \
-  --header "Authorization: Bearer <token>"
+claude mcp add --transport http scenario-blender http://127.0.0.1:9876/mcp
 ```
 
 Codex:
 
 ```sh
-export SCENARIO_BLENDER_TOKEN='<token>'
-codex mcp add scenario-blender --url http://127.0.0.1:9876/mcp \
-  --bearer-token-env-var SCENARIO_BLENDER_TOKEN
+codex mcp add scenario-blender --url http://127.0.0.1:9876/mcp
 ```
 
-Cursor takes an `mcpServers` entry
-`"scenario-blender": {"url": "http://127.0.0.1:9876/mcp", "headers": {"Authorization": "Bearer <token>"}}`.
+Cursor takes an `mcpServers` entry `"scenario-blender": {"url": "http://127.0.0.1:9876/mcp"}`.
 Claude Desktop goes through the extension's stdio bridge: copy its snippet from the panel, which
 fills in the installed shim path, and check that its command points to a working Python 3
 interpreter.
@@ -66,14 +62,11 @@ interpreter.
 Headless, with the extension enabled:
 
 ```sh
-export SCENARIO_BLENDER_TOKEN='<token>'
 blender --background scene.blend --command scenario_blender --port 9876
 ```
 
-`--online-mode` enables online access for that run. `--token '<token>'` overrides the variable but
-exposes the token in process arguments; with neither, the command generates one and prints it once.
-Headless, `screenshot_viewport`, `render_still` and every `capture_reference` source except `MESH`
-fail: they need the GUI.
+`--online-mode` enables online access for that run. Headless, `screenshot_viewport`, `render_still`
+and every `capture_reference` source except `MESH` fail: they need the GUI.
 
 ## Quick reference
 

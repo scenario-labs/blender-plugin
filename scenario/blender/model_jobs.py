@@ -40,7 +40,7 @@ from ..core.jobs.coordinator import (
 from ..core.jobs.preview_scheduler import BATCH_LIMIT
 from ..core.jobs.records import JobRecord
 from ..core.jobs.result_files import CHECKING, UNAVAILABLE, VERIFIED, ResultFiles
-from ..core.jobs.results import DownloadCanceled, ResultError
+from ..core.jobs.results import DELIVERY_STOPPED, DownloadCanceled, ResultError, download_error
 from ..core.jobs.store import (
     JobOrigin,
     JobState,
@@ -1214,17 +1214,17 @@ class ModelJobs:
                     and isinstance(error, DownloadCanceled)
                 ):
                     # Only the cancellation itself reads as a stop; a real
-                    # failure at the same moment keeps the review wording.
+                    # failure at the same moment keeps its own error line.
                     self._pause(request_id, DOWNLOAD_STOPPED)
+                elif command == "download_results":
+                    # Names the failure when its text is display-safe, never a URL.
+                    self._pause(request_id, download_error(error))
                 elif command in ("refresh_remote", "cancel_remote") and self._refresh_failed(
                     request_id, command, error
                 ):
                     pass
                 else:
-                    self._pause(
-                        request_id,
-                        "Result delivery stopped; review the saved job before retrying",
-                    )
+                    self._pause(request_id, DELIVERY_STOPPED)
             if observed is not None:
                 # Display only: outside the delivery error mapping, so a failed
                 # projection can never pause delivery or skip the next poll.

@@ -1,24 +1,33 @@
 # SPDX-FileCopyrightText: 2026 Scenario Inc.
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Bounded result download retries, fresh signed URLs, resume and cancellation (#453)."""
+"""Bounded result download retries, fresh signed URLs, resume and cancellation (#453).
 
+A failed download keeps only its display-safe reason for the job error line.
+"""
+
+import copy
 import hashlib
 import io
+import pickle
 import threading
 from unittest.mock import Mock
 
 import httpx
 import pytest
 
-from scenario.core.api.sdk_adapter import Credentials, SDKAdapter
+from scenario.core.api.sdk_adapter import AdapterError, AdapterUnreachable, Credentials, SDKAdapter
 from scenario.core.jobs import results, transfers
 from scenario.core.jobs.coordinator import JobCoordinator
 from scenario.core.jobs.results import ResultError
 from scenario.core.jobs.store import JobIntent, JobOrigin, JobScope, JobState, JobStore
-from scenario.core.jobs.transfers import ResultDownloader, StoragePolicy
+from scenario.core.jobs.transfers import ResultDownloader, StoragePolicy, TransferError
 
 DATA = bytes(range(256)) * 64  # 16 KiB
 ETAG = '"fixture-etag"'
+# A signed storage link and token, as a lower-level error could quote them.
+SIGNED = "https://storage.example.invalid/asset-one?signed=read-1&token=fixture-token"
+# Parts of SIGNED that must never reach a job error.
+LEAKS = ("https", "storage.example", "signed", "token", "?", "=")
 
 
 class Response(io.BytesIO):
@@ -42,7 +51,9 @@ class Response(io.BytesIO):
 
 
 @pytest.fixture
-def env(tmp_path, monkeypatch):
+def env(tmp_path, monkeypatch, request):
+    # The result's media type; indirect parametrization chooses another one.
+    media_type = getattr(request, "param", "image/png")
     monkeypatch.setattr(results, "DOWNLOAD_RETRY_DELAYS", (0.0, 0.0))
     scope = JobScope("https://service.example.invalid/v1", "account", "project", "team")
     store = JobStore(tmp_path / "jobs.sqlite3", scope)
@@ -80,7 +91,7 @@ def env(tmp_path, monkeypatch):
                 "asset": {
                     "id": "asset-one",
                     "status": "success",
-                    "mimeType": "image/png",
+                    "mimeType": media_type,
                     "properties": {"size": len(DATA)},
                     "url": url,
                 }
@@ -314,3 +325,118 @@ def test_a_real_failure_seen_while_canceling_is_not_reported_as_cancellation(env
     assert not isinstance(caught.value, results.DownloadCanceled)
     assert len(requests) == 1
     assert store.get("request").state == JobState.DOWNLOAD_FAILED
+
+
+# A GLB result, whose recorded size the served bytes must match.
+@pytest.mark.parametrize("env", ["model/gltf-binary"], indirect=True)
+def test_a_size_mismatch_names_its_reason_in_the_job_error(env):
+    coordinator, store, manifest, served, requests, _, root = env
+    # Storage serves a file whose size differs from the asset's recorded size.
+    served += [Response(headers={"Content-Length": str(len(DATA) + 1)})]
+    with pytest.raises(results.DownloadFailed) as caught:
+        coordinator.download_results("request", expected_revision=manifest.revision)
+    assert caught.value.reason == "Storage response size does not match"
+    # The Jobs row, Generation details' Copy error and MCP job_status show this line.
+    assert (
+        results.download_error(caught.value)
+        == "Result download stopped: Storage response size does not match"
+    )
+    # Not retryable: one attempt, nothing saved.
+    assert len(requests) == 1
+    assert store.get("request").state == JobState.DOWNLOAD_FAILED
+    assert not files(root)
+
+
+def test_an_unknown_failure_keeps_the_review_wording(env, monkeypatch):
+    coordinator, store, manifest, served, _, _, root = env
+
+    def failing(*args, **kwargs):
+        raise RuntimeError(f"verification failed for {SIGNED}")
+
+    monkeypatch.setattr(coordinator._results._downloader, "verify", failing)
+    served.append(Response())
+    with pytest.raises(results.DownloadFailed) as caught:
+        coordinator.download_results("request", expected_revision=manifest.revision)
+    assert caught.value.reason is None
+    shown = results.download_error(caught.value)
+    assert shown == "Result delivery stopped; review the saved job before retrying"
+    for leak in LEAKS:
+        assert leak not in shown and leak not in str(caught.value)
+    assert store.get("request").state == JobState.DOWNLOAD_FAILED
+
+
+def test_a_transport_error_quoting_the_signed_url_shows_only_the_transfer_sentence(env):
+    coordinator, store, manifest, served, requests, _, _ = env
+
+    class Reset(Response):
+        def read1(self, size=-1):
+            raise ConnectionResetError(f"connection reset while reading {SIGNED}")
+
+    served += [Reset() for _ in range(results.DOWNLOAD_ATTEMPTS)]
+    with pytest.raises(results.DownloadFailed) as caught:
+        coordinator.download_results("request", expected_revision=manifest.revision)
+    shown = results.download_error(caught.value)
+    assert shown == "Result download stopped: Storage transfer failed"
+    for leak in LEAKS:
+        assert leak not in shown and leak not in str(caught.value)
+    assert len(requests) == results.DOWNLOAD_ATTEMPTS
+    assert store.get("request").state == JobState.DOWNLOAD_FAILED
+
+
+def test_an_exhausted_url_refresh_names_the_adapter_reason(env, monkeypatch):
+    coordinator, store, manifest, served, requests, _, _ = env
+
+    def failing(identifier, **options):
+        raise AdapterUnreachable()
+
+    monkeypatch.setattr(coordinator._adapter, "asset", failing)
+    with pytest.raises(results.DownloadFailed) as caught:
+        coordinator.download_results("request", expected_revision=manifest.revision)
+    assert (
+        results.download_error(caught.value) == "Result download stopped: Could not reach Scenario"
+    )
+    assert requests == [] and store.get("request").state == JobState.DOWNLOAD_FAILED
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (
+            TransferError("Storage response size does not match"),
+            "Storage response size does not match",
+        ),
+        (transfers.RetryableTransferError("Storage transfer stalled"), "Storage transfer stalled"),
+        (
+            ResultError("Result metadata changed after the manifest was saved"),
+            "Result metadata changed after the manifest was saved",
+        ),
+        (AdapterError("Access denied (HTTP 403)."), "Access denied (HTTP 403)."),
+        (
+            results.DownloadFailed("Storage response is incomplete"),
+            "Storage response is incomplete",
+        ),
+        (results.DownloadFailed(), None),
+        (results.DownloadCanceled("Result download was canceled"), None),
+        # Text written for display never quotes a link; if one ever did, it stays hidden.
+        (TransferError(f"Storage request failed for {SIGNED}"), None),
+        (AdapterError("Scenario request failed: token=fixture-token"), None),
+        (TransferError("Storage response size does not match", SIGNED), None),
+        (TransferError(""), None),
+        # Any other exception may quote a link, a response or a path.
+        (OSError(f"connection reset by {SIGNED}"), None),
+        (RuntimeError("Storage response size does not match"), None),
+        (ValueError("private parser detail"), None),
+    ],
+)
+def test_only_display_safe_text_becomes_the_reason(error, reason):
+    assert results.failure_reason(error) == reason
+    shown = results.download_error(error)
+    assert shown == (f"Result download stopped: {reason}" if reason else results.DELIVERY_STOPPED)
+    for leak in LEAKS:
+        assert leak not in shown
+
+
+def test_a_copied_download_failure_keeps_its_reason():
+    failure = results.DownloadFailed("Storage response size does not match")
+    for clone in (copy.copy(failure), pickle.loads(pickle.dumps(failure))):
+        assert clone.reason == failure.reason and str(clone) == str(failure)

@@ -72,6 +72,8 @@ class ModelGenerationTests(unittest.TestCase):
         self.remote_progress = None  # omitted from job reads unless a test sets it
         self.remote_metadata = {}
         self.result_bytes = b""
+        # Bytes storage serves instead of result_bytes, whose size the asset records.
+        self.served_bytes = None
         self.result_media_type = "image/png"
         # Optional per-asset results: asset ID -> (media type, bytes, metadata).
         self.asset_files = {}
@@ -245,7 +247,7 @@ class ModelGenerationTests(unittest.TestCase):
             if self.download_error:
                 raise OSError("synthetic private transfer failure")
             response = Mock(status=200)
-            body = {"data": self.result_bytes}
+            body = {"data": self.result_bytes if self.served_bytes is None else self.served_bytes}
             body["stream"] = io.BytesIO(body["data"])
 
             def request(method, target, headers=None):
@@ -804,6 +806,49 @@ class ModelGenerationTests(unittest.TestCase):
         self.assertEqual(len(self.calls), count)
         self.assertEqual(len(self.paid), 1)
         self.assertEqual(self.downloads, [])
+
+    def test_failed_download_names_its_reason_in_the_error_and_copy_error(self):
+        """A served size the asset did not record: the job error says so, never the link."""
+        self.result_fixture()
+        # A GLB result, whose recorded size the served bytes must match.
+        self.result_media_type = "model/gltf-binary"
+        self.served_bytes = self.result_bytes + b"\0"
+        expected = "Result download stopped: Storage response size does not match"
+        result = self.mcp_submit(self.mcp_quote())
+        self.deliver_results()
+        owner = self.runtime.state.model_jobs
+        operators = submodule("blender.operators")
+        view = owner.views[result["local_id"]]
+        for attempt in ("automatic", "resume"):
+            with self.subTest(attempt=attempt):
+                status = self.tools.job_status({"job_id": view.local_id})
+                self.assertEqual((status["status"], status["error"]), ("download_failed", expected))
+                self.assertEqual(view.error, expected)
+                for text in ("cdn.cloud.scenario.com", "fixture.png", "https"):
+                    self.assertNotIn(text, view.error)
+                # The red error control's tooltip, and what its dialog copies.
+                props = SimpleNamespace(local_id=view.local_id)
+                self.assertEqual(
+                    operators.SCENARIO_OT_error_details.description(bpy.context, props), expected
+                )
+                # Generation details' Copy error copies the same line.
+                details = MagicMock()
+                operators.SCENARIO_OT_result_details.draw(
+                    SimpleNamespace(layout=details, local_id=view.local_id, _rec=lambda: view),
+                    bpy.context,
+                )
+                box = details.box.return_value
+                box.operator.assert_any_call(
+                    "scenario.copy_text", text="Copy error", icon="COPYDOWN"
+                )
+                self.assertEqual(box.operator.return_value.text, expected)
+                if attempt == "automatic":
+                    # Resume download reads the same size again and says why it stopped.
+                    args = self.recovery_args(view.local_id, "resume")
+                    self.assertEqual(bpy.ops.scenario.recover_job(**args), {"FINISHED"})
+                    self.deliver_results()
+        # Not retryable: one storage request per download, and nothing generated again.
+        self.assertEqual((len(self.downloads), len(self.paid)), (2, 1))
 
     def recovery_args(self, request_id, action):
         inspection = self.tools.list_local_jobs({})

@@ -53,6 +53,54 @@ class DownloadCanceled(ResultError):
     """The download's cancel event stopped it; no receipt or partial file was saved."""
 
 
+class DownloadFailed(ResultError):
+    """A download stopped and saved `download_failed`.
+
+    ``reason`` is the display-safe text of the failure that stopped it, from
+    `failure_reason`, or None when that failure has none.
+    """
+
+    def __init__(self, reason=None):
+        super().__init__("Result download did not complete; review saved files before retrying")
+        self.reason = reason
+
+    def __reduce__(self):
+        # args holds only the fixed message, so copy and pickle must pass the reason.
+        return type(self), (self.reason,)
+
+
+# The job error line when result delivery stops without a display-safe reason.
+DELIVERY_STOPPED = "Result delivery stopped; review the saved job before retrying"
+
+
+def failure_reason(error):
+    """The display-safe text of a failed result command, or None.
+
+    Only text written for display counts: a TransferError's or a ResultError's
+    fixed sentence and the adapter's sanitized AdapterError message. Any other
+    exception may quote a URL, a response or a path, so its text is never shown;
+    neither is a cancellation's, nor any text holding a URL or a query string.
+    """
+    if isinstance(error, DownloadFailed):
+        return error.reason
+    if isinstance(error, DownloadCanceled) or not isinstance(
+        error, (TransferError, ResultError, AdapterError)
+    ):
+        return None
+    if len(error.args) != 1 or not isinstance(error.args[0], str):
+        return None
+    text = " ".join(error.args[0].split())
+    if not text or any(mark in text for mark in ("://", "?", "=")):
+        return None
+    return text
+
+
+def download_error(error):
+    """The job error line, and its Copy error text, after a download raised ``error``."""
+    reason = failure_reason(error)
+    return f"Result download stopped: {reason}" if reason else DELIVERY_STOPPED
+
+
 class _Canceled(Exception):
     """The download's cancel event was set; it ends without a receipt."""
 
@@ -621,9 +669,7 @@ class ResultCommands:
                     "Result download was canceled; no partial file was saved and Resume "
                     "starts it again"
                 ) from None
-            raise ResultError(
-                "Result download did not complete; review saved files before retrying"
-            ) from None
+            raise DownloadFailed(failure_reason(error)) from None
 
     def fetch(self, request_id, *, expected_revision, asset_ids, cancel=None):
         """Download on-demand copies of a completed job; ``cancel`` stops without a receipt.

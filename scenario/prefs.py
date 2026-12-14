@@ -8,6 +8,7 @@ import bpy
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
 
 from .blender import updates
+from .core import config
 from .core.ui.costs import CONFIRM_ABOVE_DEFAULT
 
 PORTAL_KEYS_URL = "https://app.scenario.com/team"
@@ -55,7 +56,8 @@ class ScenarioPreferences(bpy.types.AddonPreferences):
     credential_source: EnumProperty(
         name="Credentials",
         # Explicit values: Blender saves the selection as its integer, so the two
-        # existing choices keep 0 and 1 for every saved userpref.blend.
+        # existing choices keep 0 and 1 for every saved userpref.blend. It saves
+        # nothing until someone chooses: see keep_saved_key_source.
         items=[
             ("BROWSER", "Sign in with Scenario", "Sign in through your web browser", "NONE", 2),
             (
@@ -73,7 +75,7 @@ class ScenarioPreferences(bpy.types.AddonPreferences):
                 1,
             ),
         ],
-        default="PREFERENCES",
+        default="BROWSER",
         update=credentials_changed,
     )
     api_key: StringProperty(
@@ -267,6 +269,20 @@ def get_prefs(context=None):
     context = context or bpy.context
     entry = context.preferences.addons.get(__package__)
     return entry.preferences if entry else None
+
+
+def keep_saved_key_source(prefs):
+    """Keep a profile that saved an API key pair on Saved in Blender.
+
+    Saved in Blender used to be the default, and Blender stores a choice only once
+    someone makes it: such a profile has a complete pair but no stored choice,
+    and would otherwise open on browser sign-in. Stores the choice so it holds
+    from now on. Any choice already stored is left as it is. Runs at registration.
+    """
+    if prefs is None or prefs.is_property_set("credential_source"):
+        return
+    if config.resolve_credentials(prefs.api_key, prefs.api_secret).valid:
+        prefs.credential_source = "PREFERENCES"
 
 
 CLASSES = (*updates.CLASSES, ScenarioPreferences)

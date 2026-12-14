@@ -45,11 +45,11 @@ Install from the official extension repository so that Blender can offer updates
    Repository** and enter `https://blender.scenario.com/repo/index.json`.
 3. Find Scenario in Get Extensions and install it. It appears as "Scenario" in
    Blender's Add-ons list.
-4. In Scenario, open Organization settings > API Keys > Add API Key and follow
-   the instructions to obtain the key and secret.
-5. Open Edit > Preferences > Add-ons > Scenario. Leave **Credentials** set to
-   **Saved in Blender**, paste the key and secret, then press **Test connection**.
-   Choose an Output Folder for generated files.
+4. Open Edit > Preferences > Add-ons > Scenario, press **Sign in with Scenario**
+   and finish in your web browser. Choose an Output Folder for generated files.
+5. To use an API key instead, open Organization settings > API Keys > Add API Key
+   in Scenario to obtain a key and secret. Set **Credentials** to **Saved in
+   Blender**, paste the key and secret, then press **Test connection**.
 
 To install from a ZIP instead, download `scenario-<version>.zip` from the
 [releases page](https://github.com/scenario-labs/blender-plugin/releases) and keep
@@ -73,7 +73,7 @@ releases from 0.10.0 on.
 A ZIP copy lives in Blender's local repository and does not update itself. Keep
 updating it with **Install from Disk**, followed by a restart, or switch to the
 repository: uninstall the ZIP copy first, install Scenario from the repository,
-then enter your key and secret again. Uninstalling deletes the ZIP copy's storage,
+then sign in or enter your key and secret again. Uninstalling deletes the ZIP copy's storage,
 including its stored jobs and the media that the video, sound and Film review
 strips Scenario added play from; past generations remain available under
 **Project history (cloud)** in Generations. Never keep both copies installed. Read

@@ -190,7 +190,7 @@ review. See [hook maintenance and secret-check limits](docs/development/contribu
 
 ## Environment variables
 
-The extension uses saved Blender credentials by default and reads the runtime
+The extension uses browser sign-in by default and reads the runtime
 API key and secret from the process environment only when that source is
 explicitly selected. Development tools use a separate test credential pair. Copy
 [`.env.example`](.env.example) to `.env.local` (git-ignored) for live tools.
@@ -207,7 +207,7 @@ the default unit-test collection and are not added to PR workflows.
 | --- | --- | --- | --- |
 | `SCENARIO_TEST_API_KEY`, `SCENARIO_TEST_API_SECRET` | `tools/dev_config.py`: `live_settings` | Required pair for smoke scripts, fixture recording and live payload audit; passed explicitly to the client, with no fallback to runtime credentials | Developer or CI secrets |
 | `SCENARIO_TEST_PROJECT_ID` | `tools/dev_config.py`: `live_settings` | Optional; unset/blank omits project selection. When supplied, sent as `projectId` in live-tool request queries | Developer or project-specific fixture |
-| `SCENARIO_API_KEY`, `SCENARIO_API_SECRET` | `scenario/core/config.py`: `resolve_credentials` | Used only when **Credentials > Environment** is explicitly selected in Scenario Preferences. Both values must come from that source; saved Blender credentials are the default. Not used by live-tool credential selection | Developer launching Blender |
+| `SCENARIO_API_KEY`, `SCENARIO_API_SECRET` | `scenario/core/config.py`: `resolve_credentials` | Used only when **Credentials > Environment** is explicitly selected in Scenario Preferences. Both values must come from that source; browser sign-in is the default. Not used by live-tool credential selection | Developer launching Blender |
 | `SCENARIO_API_BASE` | `tools/audit_payloads.py`: `run`; `scenario/core/api/oauth.py`: `selected_app` | Audit-only REST base URL; default `https://api.cloud.scenario.com/v1`. With the two `SCENARIO_OAUTH_*` variables, the API the browser sign-in sends its tokens to | Developer |
 | `SCENARIO_OAUTH_ISSUER`, `SCENARIO_OAUTH_CLIENT_ID` | `scenario/core/api/oauth.py`: `selected_app` | Developer override of the identity provider and OAuth application the browser sign-in uses; all three variables must be set together, as https URLs, or the sign-in refuses to start. Production values otherwise. A saved session of another application is ignored | Developer launching Blender against a development instance |
 | `SCENARIO_SMOKE` | `tools/smoke_image.py`, `tools/smoke_suite.py`, `tools/smoke_inputs.py` | `=1` opts into explicitly authorized smoke spending or reference uploads; keep this out of dotenv files | Developer, on the command line after authorization; the protected smoke workflow |

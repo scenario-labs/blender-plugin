@@ -278,15 +278,14 @@ you its updates:
 2. Open Edit > Preferences > Get Extensions > Repositories, choose **Add Remote
    Repository** and enter `https://blender.scenario.com/repo/index.json`.
 3. Find Scenario in Get Extensions and install it. Blender installs and enables it.
-4. In Scenario, open Organization settings > API Keys > Add API Key and copy the
-   key and its secret. The
+4. In Edit > Preferences > Add-ons > Scenario, press **Sign in with Scenario**,
+   which opens your browser. Pick an **Output Folder** (default
+   `~/Downloads/Scenario`).
+5. To use an API key instead, open Organization settings > API Keys > Add API Key
+   in Scenario and copy the key and its secret. The
    [API-key quick start](https://docs.scenario.com/get-started/documentation/quick-start-guide/step-1-obtain-your-api-key)
-   lists the account requirements.
-5. In Edit > Preferences > Add-ons > Scenario, leave **Credentials** on **Saved
-   in Blender**, paste the key and secret, and press **Test connection**. Pick
-   an **Output Folder** (default `~/Downloads/Scenario`). To use your Scenario
-   account without a key, skip step 4 and choose **Sign in with Scenario**,
-   which opens your browser.
+   lists the account requirements. Set **Credentials** to **Saved in Blender**,
+   paste the key and secret, and press **Test connection**.
 
 Then press `N` in the 3D viewport and open the **Scenario** tab.
 
@@ -392,7 +391,8 @@ the strip's `scenario_asset` property.
 2. Uninstall the ZIP copy from Get Extensions and restart Blender.
 3. Follow [Install](#install), steps 1 to 3. Skip adding the repository if it's
    already listed.
-4. Enter your key, secret, Project ID and Output Folder again.
+4. Sign in, or choose **Saved in Blender** and enter your key, secret and Project
+   ID, then set the Output Folder again.
 
 Your past generations stay in your Scenario project: turn on
 **Project history (cloud)** in [Generations](#generations) and choose

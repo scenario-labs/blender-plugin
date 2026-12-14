@@ -28,9 +28,10 @@ runtime acceptance have separate gates.
   all model generation lanes use the shared session; prototype records remain
   local snapshots.
 - **Credentials** ([config.py](../../scenario/core/config.py),
-  [prefs.py](../../scenario/prefs.py)): Credentials default to the saved Blender
-  pair; environment credentials require explicit selection and cannot mix with
-  preferences. A browser sign-in is a third source, isolated the same way.
+  [prefs.py](../../scenario/prefs.py)): Credentials default to a browser sign-in;
+  a profile that saved a Blender key pair under the former default keeps it. The
+  saved and environment pairs require explicit selection and never mix; the
+  browser source is isolated the same way.
   Project selection, optional for an API key and required for a browser account,
   scopes both catalog and shared jobs; live permission acceptance remains separate.
 

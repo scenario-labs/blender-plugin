@@ -24,14 +24,19 @@ ACES_AP1 = (0.713, 0.293, 0.165, 0.830, 0.128, 0.044, 0.32168, 0.33767)
 
 _PACKAGE = None
 _INSTALLED = None
+# The new profile's credential source and whether it was stored, before configure.
+FRESH_CREDENTIAL_SOURCE = None
 
 
 def configure(package, installed, profile):
-    global _PACKAGE, _INSTALLED
+    global _PACKAGE, _INSTALLED, FRESH_CREDENTIAL_SOURCE
     _PACKAGE, _INSTALLED = package, installed
     prefs = bpy.context.preferences.addons[package].preferences
+    FRESH_CREDENTIAL_SOURCE = prefs.credential_source, prefs.is_property_set("credential_source")
     prefs.output_dir = str(profile / "output")
     prefs.api_key = prefs.api_secret = ""
+    # Fixtures enter their key pair in the preferences, which is not the default source.
+    prefs.credential_source = "PREFERENCES"
 
 
 def addon_name():

@@ -436,6 +436,20 @@ class ReorderedModeListTests(unittest.TestCase):
         records = [rec("model_meshy-7-retexture"), rec("model_tripo-retopology")]
         self.reorder_repriced("edit3d", records)
 
+    def test_a_model_shown_only_between_two_list_rebuilds_keeps_the_price(self):
+        """The whole 3D lane, rebuilt before the Image list, shows a text model in passing.
+
+        Its description is still loading, so the form keeps its fields there: only
+        the block around the whole catalog delivery decides the price.
+        """
+        self.scene.scenario.three_d_mode = "IMAGE"
+        text, image = self.loading("model_meshy-7-txt23d")[0], rec("model_meshy-7-img23d")
+        self.deliver("3d", text.id, [text, image])
+        lane_state = self.quote("3d")
+        self.assertEqual(lane_state.model_id, image.id)
+        self.deliver("3d", text.id, [text, image])
+        self.assertEqual((lane_state.estimate_key, lane_state.estimate_state), ("quoted", "READY"))
+
     def test_a_3d_model_still_loading_is_priced_when_its_description_arrives(self):
         self.scene.scenario.three_d_mode = "IMAGE"
         self.still_loading("3d", "model_meshy-7-img23d", "model_tripo-v3-1-image-to-3d")
@@ -444,10 +458,10 @@ class ReorderedModeListTests(unittest.TestCase):
         self.scene.scenario.edit3d_task = "ALL"
         self.still_loading("edit3d", "model_meshy-7-retexture", "model_tripo-retopology")
 
-    def still_loading(self, lane, shown_id, moved_id):
-        """The order moves in a model whose description read is still in flight."""
+    def loading(self, model_id):
+        """The listed and described records of a model whose description read is in flight."""
         catalog = submodule("core.api.catalog")
-        shown, described = rec(shown_id), rec(moved_id)
+        described = rec(model_id)
         listed = catalog.ModelRecord.from_api(
             {key: value for key, value in described.raw.items() if key != "inputs"}
         )
@@ -460,6 +474,12 @@ class ReorderedModeListTests(unittest.TestCase):
             return ensure_record(model_id, **options)
 
         self.enterContext(patch.object(self.generation, "ensure_record", side_effect=loading))
+        return listed, described
+
+    def still_loading(self, lane, shown_id, moved_id):
+        """The order moves in a model whose description read is still in flight."""
+        shown = rec(shown_id)
+        listed, described = self.loading(moved_id)
         self.deliver(lane, shown.id, [shown, listed])
         lane_state = self.quote(lane)
         self.assertEqual(lane_state.model_id, shown.id)

@@ -100,7 +100,7 @@ DEFAULT_MODELS = {
         "model_bytedance-seedance-2-0-mini",
         "model_runway-aleph-2",
         "model_alibaba-happy-horse-video-editing",
-        "model_google-omni-1-1-flash-edit",
+        "model_google-omni-1-2-flash-edit",
         "model_xai-grok-edit-video",
         "model_bfl-flux-3-extend",
     ],

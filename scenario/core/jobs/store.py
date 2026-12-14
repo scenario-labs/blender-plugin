@@ -22,7 +22,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
-from .result_metadata import ORIGINAL_MEDIA_TYPES, PROJECTIONS, REWRITTEN_MESH_TYPES, TEXTURE_ROLES
+from .result_metadata import (
+    ORIGINAL_MEDIA_TYPES,
+    PROJECTIONS,
+    TEXTURE_ROLES,
+    recorded_size_may_differ,
+)
 from .transfers import DownloadedResult, TransferError, _root, validate_result_name
 
 if TYPE_CHECKING:
@@ -925,12 +930,12 @@ def _decode(raw, scope, *, version=_VERSION):
         raise StoreError("Stored job data is invalid; preserve the database for recovery") from None
 
 
-def _received(record, found, receipt, allow_mesh_size_correction):
+def _received(record, found, receipt, allow_size_correction):
     """The record's results with `found` saved under `receipt`."""
     asset = found.asset
-    if allow_mesh_size_correction:
-        if asset.media_type not in REWRITTEN_MESH_TYPES:
-            raise ValueError("Only rewritten OBJ/MTL results accept a size correction")
+    if allow_size_correction:
+        if not recorded_size_may_differ(asset.media_type):
+            raise ValueError("Only signed media and rewritten OBJ/MTL accept a size correction")
         asset = replace(asset, expected_size=receipt.size)
     recorded = StoredResult(asset, receipt)
     return tuple(recorded if item is found else item for item in record.results)
@@ -1646,14 +1651,14 @@ class JobStore:
         receipt,
         *,
         expected_revision,
-        allow_mesh_size_correction=False,
+        allow_size_correction=False,
     ):
         """Save one immutable verified receipt; a failure never authorizes generation."""
         _identity(asset_id)
         if not isinstance(receipt, DownloadedResult):
             raise ValueError("A verified download receipt is required")
-        if type(allow_mesh_size_correction) is not bool:
-            raise ValueError("Choose an explicit mesh size policy")
+        if type(allow_size_correction) is not bool:
+            raise ValueError("Choose an explicit result size policy")
 
         def update(previous):
             if previous.state != JobState.DOWNLOADING:
@@ -1663,7 +1668,7 @@ class JobStore:
             )
             if found is None or found.receipt is not None or found.asset.on_demand:
                 raise ValueError("Result is absent, already has a receipt or waits for a fetch")
-            return _received(previous, found, receipt, allow_mesh_size_correction)
+            return _received(previous, found, receipt, allow_size_correction)
 
         return self._update_results(request_id, expected_revision, update)
 
@@ -1674,7 +1679,7 @@ class JobStore:
         receipt,
         *,
         expected_revision,
-        allow_mesh_size_correction=False,
+        allow_size_correction=False,
     ):
         """Save the receipt of one on-demand copy that a completed job fetched later.
 
@@ -1684,8 +1689,8 @@ class JobStore:
         _identity(asset_id)
         if not isinstance(receipt, DownloadedResult):
             raise ValueError("A verified download receipt is required")
-        if type(allow_mesh_size_correction) is not bool:
-            raise ValueError("Choose an explicit mesh size policy")
+        if type(allow_size_correction) is not bool:
+            raise ValueError("Choose an explicit result size policy")
 
         def update(previous):
             if previous.state not in {
@@ -1701,6 +1706,6 @@ class JobStore:
             )
             if found is None or found.receipt is not None or not found.asset.on_demand:
                 raise ValueError("Result is absent, already has a receipt or is not on demand")
-            return _received(previous, found, receipt, allow_mesh_size_correction)
+            return _received(previous, found, receipt, allow_size_correction)
 
         return self._update_results(request_id, expected_revision, update)

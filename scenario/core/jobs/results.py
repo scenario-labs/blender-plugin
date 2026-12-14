@@ -19,9 +19,9 @@ from ..scene.panorama import MAX_FILE_BYTES, world_candidate
 from . import playback, result_files
 from . import result_previews as previews
 from .result_metadata import (
-    REWRITTEN_MESH_TYPES,
     original_media_type,
     panorama_projection,
+    recorded_size_may_differ,
     texture_role,
 )
 from .store import JobState, ResultAsset, StoreConflict, StoredJob, StoreError, _identity, _json
@@ -253,6 +253,11 @@ def _on_demand(assets):
     if any(asset.parent_id in copies for asset in assets):
         return assets
     return [replace(asset, on_demand=asset.asset_id in copies) for asset in assets]
+
+
+def _corrects_size(asset):
+    """Whether a saved result's recorded size yields to the bytes Scenario serves."""
+    return asset.expected_size is not None and recorded_size_may_differ(asset.media_type)
 
 
 def _asset(record, identifier, name, *, source=None):
@@ -600,11 +605,7 @@ class ResultCommands:
                     item.asset.asset_id,
                     receipt,
                     expected_revision=current.revision,
-                    **(
-                        {"allow_mesh_size_correction": True}
-                        if item.asset.media_type in REWRITTEN_MESH_TYPES
-                        else {}
-                    ),
+                    **({"allow_size_correction": True} if _corrects_size(item.asset) else {}),
                 )
             return self._store.transition(
                 request_id, expected_revision=current.revision, state=JobState.READY
@@ -681,8 +682,8 @@ class ResultCommands:
                             receipt,
                             expected_revision=latest.revision,
                             **(
-                                {"allow_mesh_size_correction": True}
-                                if item.asset.media_type in REWRITTEN_MESH_TYPES
+                                {"allow_size_correction": True}
+                                if _corrects_size(item.asset)
                                 else {}
                             ),
                         )
@@ -706,9 +707,10 @@ class ResultCommands:
         # The saved manifest chose the file; a manifest saved before the
         # extension accepted an original keeps the asset file.
         fresh = _asset(response, item.asset.asset_id, item.asset.name, source=item.asset.source)
-        if item.asset.media_type in REWRITTEN_MESH_TYPES:
-            # Legacy ingestion rewrote file references without updating
-            # properties.size; identity/type/digest checks remain exact.
+        if _corrects_size(item.asset):
+            # properties.size can describe a legacy OBJ/MTL before ingestion rewrote
+            # it, or an output before Scenario signed it; it is corrected from the
+            # saved bytes. Identity/type/digest checks remain exact.
             fresh = replace(fresh, expected_size=item.asset.expected_size)
         if item.asset.texture_role is None:
             # Legacy/unclassified results keep unknown semantics. A later
@@ -733,7 +735,8 @@ class ResultCommands:
         """
         waiter = cancel if cancel is not None else threading.Event()
         options = {}
-        if item.asset.media_type in REWRITTEN_MESH_TYPES:
+        if _corrects_size(item.asset):
+            # The response's own byte count bounds the transfer instead.
             options["allow_size_mismatch"] = True
         if item.asset.source == "original":
             options["max_bytes"] = MAX_ORIGINAL_BYTES

@@ -27,6 +27,17 @@ TEXTURE_ROLES = frozenset(_TEXTURE_ROLES.values())
 
 # Filename rewriting during ingestion left legacy OBJ/MTL byte counts stale.
 REWRITTEN_MESH_TYPES = frozenset({"model/obj", "model/mtl"})
+# Scenario signs image, video and audio outputs with Content Credentials (C2PA): the
+# served file carries the manifest, while the asset's recorded size is the unsigned one.
+SIGNED_MEDIA_PREFIXES = ("image/", "video/", "audio/")
+
+
+def recorded_size_may_differ(media_type):
+    """Whether a result's served bytes may outnumber or undercount its recorded size."""
+    return media_type in REWRITTEN_MESH_TYPES or (
+        isinstance(media_type, str) and media_type.startswith(SIGNED_MEDIA_PREFIXES)
+    )
+
 
 # SDK 2.2.0 AssetRetrieveResponse.original_mime_type documents that an HDRi skybox
 # exposes a JPEG preview as `url` and its `.exr` or `.hdr` file as `originalFileUrl`.

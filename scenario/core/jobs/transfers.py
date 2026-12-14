@@ -455,11 +455,14 @@ class ResultDownloader:
                 if response.status not in {301, 302, 303, 307, 308}:
                     break
                 try:
+                    location = response.getheader("Location")
+                    if location is None:
+                        # The CDN can answer a result's first request with a bodiless
+                        # 302 and no destination, then serve it moments later.
+                        raise RetryableTransferError("Storage asked to try again")
                     if redirects == 2:
                         raise TransferError("Storage redirect limit exceeded")
-                    next_host, next_target = self._policy.destination(
-                        response.getheader("Location")
-                    )
+                    next_host, next_target = self._policy.destination(location)
                     if next_host != host or next_target in visited:
                         raise TransferError("Storage redirect destination rejected")
                     visited.add(next_target)

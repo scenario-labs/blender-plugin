@@ -24,7 +24,9 @@ logging. Each call is one attempt; only result commands retry, with a fresh URL.
 At most two HTTP 301/302/303/307/308 redirects may be followed. Each Location
 must be an absolute HTTPS URL that passes the original storage policy and keeps
 the original hostname; relative URLs, cross-host hops (including another
-configured host), loops and malformed destinations are rejected. Each hop uses
+configured host), loops and malformed destinations are rejected; a redirect
+without a Location, which the CDN can send before a result is ready, is a
+retryable failure. Each hop uses
 a fresh credential-free connection, the same total deadline and a fresh
 online-permission check. Redirect bodies are not read and
 responses/connections are closed before continuing. Final size/digest checks

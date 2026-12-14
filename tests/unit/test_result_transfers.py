@@ -622,8 +622,10 @@ def test_redirect_rejects_malformed_destination_or_loop(location, tmp_path, stor
     conn, constructor = storage
     first = Response(status=302, headers={"Location": location})
     conn.getresponse.return_value = first
-    with pytest.raises(transfers.TransferError):
+    with pytest.raises(transfers.TransferError) as caught:
         downloader().download(URL, root=tmp_path, name="x")
+    # Only a redirect without a destination is worth another attempt.
+    assert caught.value.retryable is (location is None)
     assert first.closed and conn.close.call_count == 1
     assert constructor.call_count == 1 and not list(tmp_path.iterdir())
 

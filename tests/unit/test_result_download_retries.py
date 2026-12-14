@@ -152,6 +152,19 @@ def test_failed_attempts_retry_with_a_fresh_signed_url_each_time(env):
     ]
 
 
+def test_redirect_without_destination_is_tried_again_with_a_fresh_url(env):
+    coordinator, store, manifest, served, requests, asset_reads, root = env
+    # The CDN's first answer: a bodiless 302 with no Location, then the file.
+    served += [Response(b"", status=302, headers={"Content-Length": "0"}), Response()]
+    before = len(asset_reads)
+    ready = coordinator.download_results("request", expected_revision=manifest.revision)
+    assert ready.state == JobState.READY
+    assert len(asset_reads) - before == 2
+    assert [target for target, _ in requests] == [
+        f"/asset-one?signed=read-{before + n}" for n in (1, 2)
+    ]
+
+
 def test_retries_are_bounded_and_end_in_a_resumable_failure(env):
     coordinator, store, manifest, served, requests, asset_reads, root = env
     served += [Response(status=500) for _ in range(results.DOWNLOAD_ATTEMPTS)]

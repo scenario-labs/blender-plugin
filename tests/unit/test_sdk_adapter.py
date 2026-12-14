@@ -1274,6 +1274,9 @@ def test_inaccessible_model_reads_are_unavailable_with_safe_text(adapter, status
     assert isinstance(error.value, AdapterError)
     assert len(calls) == 1
     assert dict(calls[0].url.params) == ({"projectId": project} if project else {})
+    for again in (copy.copy(error.value), pickle.loads(pickle.dumps(error.value))):
+        assert type(again) is AdapterUnavailable
+        assert (again.status, str(again)) == (status, str(error.value))
 
 
 RETIRED_REASON = "Fixture Model 1 has been retired. Use Fixture Model 2 (fixture-model-2) instead."

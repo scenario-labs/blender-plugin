@@ -147,11 +147,16 @@ def _started_job(result):
 class AdapterUnavailable(AdapterError):
     """The selected credentials or project cannot read a known model (HTTP 403 or 404)."""
 
-    def __init__(self, status):
+    def __init__(self, status, message=None):
         self.status = status
         super().__init__(
-            f"This model is not available to the selected credentials or project (HTTP {status})"
+            message
+            or f"This model is not available to the selected credentials or project (HTTP {status})"
         )
+
+    def __reduce__(self):
+        # args holds only the message, so copy and pickle must pass the status instead.
+        return type(self), (self.status,)
 
 
 class ModelRetired(AdapterUnavailable):
@@ -167,8 +172,7 @@ class ModelRetired(AdapterUnavailable):
         self.model_id = model_id
         self.replacement = replacement
         instead = f"; use {replacement} instead" if replacement else ""
-        AdapterError.__init__(self, f"Scenario retired this model{instead} (HTTP 410)")
-        self.status = 410
+        super().__init__(410, f"Scenario retired this model{instead} (HTTP 410)")
 
     def __reduce__(self):
         return type(self), (self.model_id, self.replacement)

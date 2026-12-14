@@ -199,46 +199,78 @@ def lane_ranking():
     return {"retired": catalog.retired_models(), "recommended": catalog.recommended_models()}
 
 
+_tracking_shown = False  # a _reprice_moved_models block is open (main thread only)
+
+
+@contextmanager
+def _reprice_moved_models(lanes):
+    """Price again every form of `lanes`, in every scene, that the block shows another model.
+
+    Lane model lists are shared by scenes and rebuilt in place. A form without
+    a saved choice (model_key), or whose choice the rebuilt list lacks, shows
+    the model at its stored position, so a reordered list can show another
+    model there while the form keeps the old model's price. Such a form is
+    marked for a new price whatever the rebuild's own dirty intent; when its
+    new model's description is still loading, that delivery prices it. A block
+    opened inside another tracks nothing: the outer one compares the forms
+    before and after both, not a list rebuilt in between.
+    """
+    global _tracking_shown
+    if _tracking_shown:
+        yield
+        return
+    _tracking_shown = True
+    try:
+        shown = {
+            (scene.session_uid, lane): scene.scenario.lane_state(lane).model_id
+            for scene in bpy.data.scenes
+            for lane in lanes
+        }
+        yield
+    finally:
+        _tracking_shown = False
+    for scene in bpy.data.scenes:
+        for lane in lanes:
+            lane_state = scene.scenario.lane_state(lane)
+            restore_model_key(lane_state)
+            before, after = shown.get((scene.session_uid, lane), "NONE"), lane_state.model_id
+            if before in ("NONE", "") or after in ("NONE", "", before):
+                continue
+            props.mark_estimate_dirty(lane_state)
+            if schema_for(after) is None:
+                _pending_dirty_models.add(after)
+
+
 def set_catalog(records, detailed, *, warmup=False):
     changed = _store_details(detailed)
     for rec in records:
         runtime.state.records.setdefault(rec.id, rec)
-    # The model each form shows now: a reordered list can show another one in a form
-    # without a saved choice (model_key), and the price shown was for the old one.
-    shown = {
-        (scene.session_uid, lane): scene.scenario.lane_state(lane).model_id
-        for scene in bpy.data.scenes
-        for lane in props.GENERATION_LANES
-        if lane not in _MODE_LISTS
-    }
     ranking = lane_ranking()
-    for lane in props.GENERATION_LANES:
-        lane_records = models_for_lane(lane, records, **ranking)
-        runtime.state.lane_models[lane] = lane_records
-        runtime.set_enum_items(
-            ("models", lane), [(r.id, r.name, r.short_description) for r in lane_records]
-        )
-    runtime.state.catalog_loaded = True
-    runtime.state.catalog_loading = False
-    runtime.state.catalog_error = ""
-    for scene in bpy.data.scenes:
+    with _reprice_moved_models(props.GENERATION_LANES):
         for lane in props.GENERATION_LANES:
-            lane_state = scene.scenario.lane_state(lane)
-            restore_model_key(lane_state)
-            before = shown.get((scene.session_uid, lane), "NONE")
-            moved = before not in ("NONE", "", lane_state.model_id)
-            # A catalog refresh must not re-price forms that are already quoted, unless it
-            # changed their model or the LoRA inputs their trained choice runs through.
-            on_model_changed(
-                bpy.context,
-                lane_state,
-                mark_dirty=moved or _trained_inputs_changed(lane_state, changed),
+            lane_records = models_for_lane(lane, records, **ranking)
+            runtime.state.lane_models[lane] = lane_records
+            runtime.set_enum_items(
+                ("models", lane), [(r.id, r.name, r.short_description) for r in lane_records]
             )
-    _note_shown(bpy.context.scene)  # the pump need not synchronize it again
-    if bpy.context.scene is not None:
-        refresh_3d_models(bpy.context, mark_dirty=False, prefetch=not warmup)
-        refresh_edit3d_models(bpy.context, mark_dirty=False, prefetch=not warmup)
-        refresh_panorama_models(bpy.context, mark_dirty=False, prefetch=not warmup)
+        runtime.state.catalog_loaded = True
+        runtime.state.catalog_loading = False
+        runtime.state.catalog_error = ""
+        for scene in bpy.data.scenes:
+            for lane in props.GENERATION_LANES:
+                lane_state = scene.scenario.lane_state(lane)
+                restore_model_key(lane_state)
+                # A catalog refresh must not re-price forms that are already quoted, unless
+                # it changed the LoRA inputs their trained choice runs through or the model
+                # they show (_reprice_moved_models).
+                on_model_changed(
+                    bpy.context, lane_state, mark_dirty=_trained_inputs_changed(lane_state, changed)
+                )
+        _note_shown(bpy.context.scene)  # the pump need not synchronize it again
+        if bpy.context.scene is not None:
+            refresh_3d_models(bpy.context, mark_dirty=False, prefetch=not warmup)
+            refresh_edit3d_models(bpy.context, mark_dirty=False, prefetch=not warmup)
+            refresh_panorama_models(bpy.context, mark_dirty=False, prefetch=not warmup)
 
 
 def restore_model_key(lane_state):
@@ -452,11 +484,14 @@ def refresh_3d_models(context=None, *, mark_dirty=True, prefetch=True):
     if scene is None:
         return
     records = three_d_models(scene.scenario.three_d_mode, list(runtime.state.records.values()))
-    runtime.state.lane_models["3d"] = records
-    runtime.set_enum_items(("models", "3d"), [(r.id, r.name, r.short_description) for r in records])
-    lane_state = scene.scenario.lane_state("3d")
-    restore_model_key(lane_state)
-    on_model_changed(context or bpy.context, lane_state, mark_dirty=mark_dirty)
+    with _reprice_moved_models(("3d",)):
+        runtime.state.lane_models["3d"] = records
+        runtime.set_enum_items(
+            ("models", "3d"), [(r.id, r.name, r.short_description) for r in records]
+        )
+        lane_state = scene.scenario.lane_state("3d")
+        restore_model_key(lane_state)
+        on_model_changed(context or bpy.context, lane_state, mark_dirty=mark_dirty)
     # models known only from the list get their schema in the background so the form and the quote work
     missing = [r.id for r in records if not r.parameters and r.id not in _pending_models][:12]
     if prefetch and missing:
@@ -471,16 +506,17 @@ def refresh_edit3d_models(context=None, *, mark_dirty=True, prefetch=True):
     records = edit3d_models(
         scene.scenario.edit3d_task, list(runtime.state.records.values()), **lane_ranking()
     )
-    runtime.state.lane_models["edit3d"] = records
-    runtime.set_enum_items(
-        ("models", "edit3d"), [(r.id, r.name, r.short_description) for r in records]
-    )
-    lane_state = scene.scenario.lane_state("edit3d")
-    restore_model_key(lane_state)
-    if lane_state.model_id == "NONE" or lane_state.model_id not in [r.id for r in records]:
-        if records:
-            lane_state.model_id = records[0].id
-    on_model_changed(context or bpy.context, lane_state, mark_dirty=mark_dirty)
+    with _reprice_moved_models(("edit3d",)):
+        runtime.state.lane_models["edit3d"] = records
+        runtime.set_enum_items(
+            ("models", "edit3d"), [(r.id, r.name, r.short_description) for r in records]
+        )
+        lane_state = scene.scenario.lane_state("edit3d")
+        restore_model_key(lane_state)
+        if lane_state.model_id == "NONE" or lane_state.model_id not in [r.id for r in records]:
+            if records:
+                lane_state.model_id = records[0].id
+        on_model_changed(context or bpy.context, lane_state, mark_dirty=mark_dirty)
     missing = [r.id for r in records if not r.parameters and r.id not in _pending_models][:12]
     if prefetch and missing:
         request_models(missing, mark_dirty=mark_dirty)
@@ -497,21 +533,22 @@ def refresh_panorama_models(context=None, *, mark_dirty=True, prefetch=True):
     if scene is None:
         return
     records = panorama_models(scene.scenario.panorama_mode, list(runtime.state.records.values()))
-    runtime.state.lane_models["panorama"] = records
-    runtime.set_enum_items(
-        ("models", "panorama"), [(r.id, r.name, r.short_description) for r in records]
-    )
-    lane_state = scene.scenario.lane_state("panorama")
-    restore_model_key(lane_state)
-    if records and lane_state.model_id not in [r.id for r in records]:
-        lane_state.model_id = records[0].id  # another mode's model cannot stay selected
-    if records and lane_state.model_key != lane_state.model_id:
-        # A rebuilt list can show its first model without an assignment; record
-        # it as the choice, so a later list change cannot silently swap it. The
-        # key is stored without an RNA update, which would make origins captured
-        # in the scene stale during a catalog load.
-        lane_state["model_key"] = lane_state.model_id
-    on_model_changed(context or bpy.context, lane_state, mark_dirty=mark_dirty)
+    with _reprice_moved_models(("panorama",)):
+        runtime.state.lane_models["panorama"] = records
+        runtime.set_enum_items(
+            ("models", "panorama"), [(r.id, r.name, r.short_description) for r in records]
+        )
+        lane_state = scene.scenario.lane_state("panorama")
+        restore_model_key(lane_state)
+        if records and lane_state.model_id not in [r.id for r in records]:
+            lane_state.model_id = records[0].id  # another mode's model cannot stay selected
+        if records and lane_state.model_key != lane_state.model_id:
+            # A rebuilt list can show its first model without an assignment; record
+            # it as the choice, so a later list change cannot silently swap it. The
+            # key is stored without an RNA update, which would make origins captured
+            # in the scene stale during a catalog load.
+            lane_state["model_key"] = lane_state.model_id
+        on_model_changed(context or bpy.context, lane_state, mark_dirty=mark_dirty)
     missing = [r.id for r in records if not r.parameters and r.id not in _pending_models][:12]
     if prefetch and missing:
         request_models(missing, mark_dirty=mark_dirty)

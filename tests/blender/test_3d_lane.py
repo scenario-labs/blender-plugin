@@ -376,3 +376,101 @@ class ThreeDLaneTests(unittest.TestCase):
         # Local MCP starts where the form starts.
         _, body = tools._body_for(P2_TEXT, {"prompt": "A weathered wooden treasure chest"})
         self.assertEqual({k: request.body[k] for k in body}, body)
+
+
+class ReorderedModeListTests(unittest.TestCase):
+    """A reordered 3D or Edit 3D list never leaves the previous model's price on a form.
+
+    These lists are shared by scenes and rebuilt for the selected one. A form
+    without a saved choice shows the model at its stored position, so a new
+    recommended order can show another model there.
+    """
+
+    def setUp(self):
+        reset_scene()
+        self.runtime = submodule("blender.runtime")
+        self.generation = submodule("blender.generation")
+        self.handlers = submodule("blender.handlers")
+        self.runtime.state.reset()
+        self.addCleanup(self.runtime.state.reset)
+        self.addCleanup(self.generation._pending_dirty_models.clear)
+        self.ranking = {}
+        self.enterContext(
+            patch.object(self.generation, "lane_ranking", side_effect=lambda: dict(self.ranking))
+        )
+        self.scene = bpy.context.scene
+
+    def deliver(self, lane, first, records):
+        """A catalog event whose recommended order puts `first` at the head of `lane`."""
+        self.ranking = {"recommended": {lane: [first]}}
+        self.handlers.dispatch(
+            ("catalog", {"privacy": "public", "records": records, "detailed": records})
+        )
+
+    def quote(self, lane):
+        lane_state = self.scene.scenario.lane_state(lane)
+        lane_state.estimate_key, lane_state.estimate_state = "quoted", "READY"
+        return lane_state
+
+    def reorder_repriced(self, lane, records):
+        """Show each model in turn, quote the first, then let the order move the other in."""
+        first, other = (record.id for record in records)
+        self.deliver(lane, other, records)  # the form has the other model's rows too
+        self.deliver(lane, first, records)
+        lane_state = self.quote(lane)
+        self.assertEqual(lane_state.model_id, first)
+        self.deliver(lane, first, records)  # an unchanged order keeps the price
+        self.assertEqual((lane_state.estimate_key, lane_state.estimate_state), ("quoted", "READY"))
+        self.deliver(lane, other, records)
+        self.assertEqual((lane_state.model_id, lane_state.model_key), (other, ""))
+        self.assertEqual((lane_state.estimate_key, lane_state.estimate_state), ("", "PENDING"))
+        return lane_state
+
+    def test_3d_form_shown_another_model_loses_its_price(self):
+        self.scene.scenario.three_d_mode = "IMAGE"
+        records = [rec("model_meshy-7-img23d"), rec("model_tripo-v3-1-image-to-3d")]
+        self.reorder_repriced("3d", records)
+
+    def test_edit3d_form_shown_another_model_loses_its_price(self):
+        self.scene.scenario.edit3d_task = "ALL"
+        records = [rec("model_meshy-7-retexture"), rec("model_tripo-retopology")]
+        self.reorder_repriced("edit3d", records)
+
+    def test_a_3d_model_still_loading_is_priced_when_its_description_arrives(self):
+        self.scene.scenario.three_d_mode = "IMAGE"
+        self.still_loading("3d", "model_meshy-7-img23d", "model_tripo-v3-1-image-to-3d")
+
+    def test_an_edit3d_model_still_loading_is_priced_when_its_description_arrives(self):
+        self.scene.scenario.edit3d_task = "ALL"
+        self.still_loading("edit3d", "model_meshy-7-retexture", "model_tripo-retopology")
+
+    def still_loading(self, lane, shown_id, moved_id):
+        """The order moves in a model whose description read is still in flight."""
+        catalog = submodule("core.api.catalog")
+        shown, described = rec(shown_id), rec(moved_id)
+        listed = catalog.ModelRecord.from_api(
+            {key: value for key, value in described.raw.items() if key != "inputs"}
+        )
+        ensure_record = self.generation.ensure_record
+
+        def loading(model_id, **options):
+            record = self.runtime.state.records.get(model_id)
+            if model_id == listed.id and not record.parameters:
+                raise self.generation.ModelLoading(model_id)  # its read is in flight
+            return ensure_record(model_id, **options)
+
+        self.enterContext(patch.object(self.generation, "ensure_record", side_effect=loading))
+        self.deliver(lane, shown.id, [shown, listed])
+        lane_state = self.quote(lane)
+        self.assertEqual(lane_state.model_id, shown.id)
+        self.deliver(lane, listed.id, [shown, listed])
+        self.assertEqual((lane_state.model_id, lane_state.model_key), (listed.id, ""))
+        self.assertEqual((lane_state.estimate_key, lane_state.estimate_state), ("", "PENDING"))
+        self.assertIn(listed.id, self.generation._pending_dirty_models)
+        # Its description arrives with the warm-up's mark_dirty=False: it is priced again.
+        lane_state.estimate_state, lane_state.estimate_dirty_at = "UNAVAILABLE", 0.0
+        self.handlers.dispatch(
+            ("models", {"detailed": [described], "failed": {}, "mark_dirty": False})
+        )
+        self.assertEqual(lane_state.estimate_state, "PENDING")
+        self.assertNotIn(listed.id, self.generation._pending_dirty_models)

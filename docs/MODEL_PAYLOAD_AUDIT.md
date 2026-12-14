@@ -9,9 +9,9 @@ JSON Schema validation.
 
 ## What it checks
 
-The default inventory combines the curated creation lanes, Edit 3D task models
-and Patina models. It is not the whole service catalog or every trained model.
-The curated lanes include the five
+The default inventory combines the pinned lane models, Edit 3D task models and
+Patina models. It is not the whole service catalog, the models Scenario recommends
+for each lane or every trained model. The pins include the five
 [panorama contract](SDK_ADOPTION.md#panorama-model-contracts) models of the
 Environment lane. Their recorded records in `tests/fixtures/models` produce no
 findings offline at any threshold, which a
@@ -103,7 +103,7 @@ read-only inputs and do not need live-cache ownership or private permissions.
 
 ## Reports and exits
 
-`--models ID [ID ...]` selects a subset; omitted IDs use the curated inventory.
+`--models ID [ID ...]` selects a subset; omitted IDs use the default inventory.
 Duplicate IDs are checked once. `--report PATH` writes Markdown to an existing
 parent directory; otherwise the report is printed. Reports include the UTC run
 date, cache mode, chosen threshold, checked-schema count, failures and findings.

@@ -111,6 +111,9 @@ class TrainedModelTests(unittest.TestCase):
                         return httpx.Response(self.private_error, json={"reason": "denied"})
                     return httpx.Response(200, json={"models": self.private})
                 return httpx.Response(200, json={"models": self.public})
+            if request.method == "GET" and path == "/v1/recommendations/models":
+                # Z-Image leads the lanes that list it, so their forms open on a warmed model.
+                return httpx.Response(200, json={"models": [{"id": ZIMAGE}]})
             if request.method == "GET" and path.startswith("/v1/models/"):
                 record = self.details.get(path.rsplit("/", 1)[1])
                 if record is None:

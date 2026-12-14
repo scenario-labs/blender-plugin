@@ -207,7 +207,7 @@ def compatibility(lane, base, trained):
 
 
 def compatible_bases(lane, trained, bases):
-    """Every detail record in `bases` that runs `trained` in `lane`, curated first.
+    """Every detail record in `bases` that runs `trained` in `lane`, in lane order.
 
     Several bases can be compatible; callers must let the user choose, never
     pick one silently.

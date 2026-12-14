@@ -26,5 +26,17 @@ class ScenarioError(Exception):
         return self.status in (401, 403)
 
 
+class ModelRetiredError(ScenarioError):
+    """Scenario retired a model (HTTP 410).
+
+    `replacement` is the well-formed model ID the reply named, or None.
+    """
+
+    def __init__(self, model_id, replacement, reason):
+        super().__init__(410, reason)
+        self.model_id = model_id
+        self.replacement = replacement
+
+
 class NetworkError(ScenarioError):
     """DNS, TLS, timeout or connection failure. Retried by the client."""

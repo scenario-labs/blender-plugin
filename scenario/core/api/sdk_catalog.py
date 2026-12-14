@@ -12,11 +12,13 @@ from ..jobs.store import JobScope
 from ..schema.params import parse_schema
 from .catalog import ModelRecord
 from .catalog import trained_models as trained_pairs
-from .errors import ScenarioError
+from .errors import ModelRetiredError, ScenarioError
 from .sdk_adapter import (
     MODEL_BULK_LIMIT,
     AdapterError,
     AdapterUnavailable,
+    AdapterUnreachable,
+    ModelRetired,
     SDKAdapter,
     model_identifiers,
 )
@@ -55,6 +57,8 @@ class SDKCatalog:
         self._model_reads = {}
         self._summaries = {}
         self._summary_reads = {}
+        self._recommended = {}  # lane -> recommended model IDs, best first
+        self._retired = {}  # retired model ID -> the replacement its read named, or None
         self.update_online(online)
 
     @property
@@ -81,6 +85,7 @@ class SDKCatalog:
             self._lists.clear()
             self._records.clear()
             self._summaries.clear()
+            self._recommended.clear()
             self._close_idle_adapter()
             if wait:
                 self._condition.wait_for(lambda: not self._readers)
@@ -148,6 +153,8 @@ class SDKCatalog:
                         self._close_idle_adapter()
                     finally:
                         self._condition.notify_all()
+        except ModelRetired as error:
+            raise ModelRetiredError(error.model_id, error.replacement, str(error)) from None
         except AdapterUnavailable as error:
             raise ScenarioError(error.status, str(error)) from None
         except AdapterError as error:
@@ -253,6 +260,36 @@ class SDKCatalog:
             self._check_active()
             row = copy.deepcopy(self._records.get(model_id))
         return None if row is None else ModelRecord.from_api(row)
+
+    def recommend(self, lanes):
+        """Read and cache Scenario's recommended model order of each lane on this connection.
+
+        `lanes` maps a lane to its capabilities: one single-attempt request per
+        lane. A lane whose read fails keeps its last order, if any; a request
+        that gets no reply skips the remaining lanes. Returns every cached order.
+        """
+        with self._read() as adapter:
+            for lane, capabilities in lanes.items():
+                try:
+                    ranked = adapter.recommended_models(capabilities)
+                except AdapterUnreachable:
+                    break
+                except (AdapterError, ValueError):
+                    continue
+                with self._condition:
+                    self._check_active()
+                    self._recommended[lane] = ranked
+        return self.recommended_models()
+
+    def recommended_models(self):
+        """{lane: recommended model IDs, best first} cached on this connection."""
+        with self._condition:
+            return {lane: list(ranked) for lane, ranked in self._recommended.items()}
+
+    def retired_models(self):
+        """{retired model ID: replacement ID or None} this connection's reads have met."""
+        with self._condition:
+            return dict(self._retired)
 
     def get_many(self, model_ids, refresh=False):
         """Bulk model summaries by ID, read at most once per connection.
@@ -376,7 +413,14 @@ class SDKCatalog:
 
     def _fetch_model(self, model_id):
         with self._read() as adapter:
-            row = adapter.model(model_id)
+            try:
+                row = adapter.model(model_id)
+            except ModelRetired as error:
+                with self._condition:
+                    self._retired[model_id] = error.replacement
+                raise
+            with self._condition:
+                self._retired.pop(model_id, None)
             if row.get("id") != model_id:
                 raise ScenarioError(0, "Scenario returned a different model identity")
             try:

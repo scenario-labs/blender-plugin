@@ -448,7 +448,7 @@ class RenderLanesTests(unittest.TestCase):
         )
         self.assertTrue(inspection["ready_to_estimate"], inspection["errors"])
 
-    def test_render_video_opens_on_seedance_2_5_and_sends_its_first_frame_with_the_clip(self):
+    def test_render_video_opens_on_its_top_recommendation_and_sends_its_first_frame(self):
         # Live inputs of Seedance 2.5 (2026-10): its first frame excludes reference videos.
         inputs = [
             {"name": "prompt", "type": "string", "prompt": True, "label": "Prompt"},
@@ -505,6 +505,9 @@ class RenderLanesTests(unittest.TestCase):
             catalog.ModelRecord.from_api(dict(model, inputs=inputs))
             for model in (draft, older, current)
         ] + [rec("model_minimax-h3")]
+        # The order Scenario recommends for the lane, as the selected catalog caches it.
+        ranking = {"recommended": {"render_video": ["model_bytedance-seedance-2-5"]}}
+        self.enterContext(patch.object(self.generation, "lane_ranking", return_value=ranking))
         submodule("blender.handlers").dispatch(
             ("catalog", {"privacy": "public", "records": records, "detailed": records})
         )

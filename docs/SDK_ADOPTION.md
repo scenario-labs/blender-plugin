@@ -40,6 +40,7 @@ records, lane/schema helpers and local display status classification remain.
 | Service operation | Shared implementation and selected SDK 2.5.0 method |
 | --- | --- |
 | Model catalog, schemas, connection check | `SDKCatalog` / `SDKAdapter`: `models.with_raw_response.list/retrieve`; [trained-model discovery](#trained-model-catalog-reads) adds `models.with_raw_response.get_bulk` |
+| [Lane model order](#lane-model-order) | `SDKCatalog.recommend` / `SDKAdapter.recommended_models`: `recommendations.with_raw_response.list_models` |
 | Exact model quote and submission, including render, Blockout and Film models | `JobCoordinator` / `SDKAdapter`: `generate.with_raw_response.run_model`, with `dry_run="true"` only for quotes |
 | New/Rewrite and Translate | Shared prompt commands: `generate.with_raw_response.prompt/translate`, including separate exact estimates and submission claims |
 | Cloud history, known-job recovery, polling, remote progress and inference cancellation | Shared catalog/coordinator: `jobs.with_raw_response.list/retrieve/trigger_action`; progress reads `Job.status` and `Job.progress` from the same polling retrieve, with no extra request; a [failure's reason](BLENDER_JOB_CONTEXT.md#failure-reasons) reads `Job.metadata.error` and `Job.metadata.hint` from it too |
@@ -103,7 +104,7 @@ using the locked environment.
 | Bulk asset previews | `assets.get_bulk`: POST with `assetIds` in the JSON body and `projectId` in the query; `thumbnail` and `preview` objects survive the raw wrapper and the parsed model, as they do for `assets.retrieve` |
 | Remote job progress | `jobs.with_raw_response.retrieve`: raw JSON keeps a fractional `progress`, active `status` and `statusHistory`; the parsed `Job` exposes `progress` and `status` |
 | Active UI/MCP model catalog | `models.with_raw_response.list/retrieve`: public privacy, opaque pagination cursor and original response fields; `status=trained` is used only for private model lists, as documented in the published wheel's `resources/models/models.py` |
-| Trained-model discovery | `models.with_raw_response.list(privacy="private", status="trained")` keeps the filter, page size, cursor and project in the query; `models.with_raw_response.get_bulk`: POST `/models/get-bulk` with only `modelIds` in JSON, project in the query, original `models` bytes and parsed `uiConfig.lorasComponent`; a `models.retrieve` 403 or 404 is one status error |
+| Trained-model discovery | `models.with_raw_response.list(privacy="private", status="trained")` keeps the filter, page size, cursor and project in the query; `models.with_raw_response.get_bulk`: POST `/models/get-bulk` with only `modelIds` in JSON, project in the query, original `models` bytes and parsed `uiConfig.lorasComponent`; a `models.retrieve` 403, 404 or 410 is one status error, and a 410 keeps its decoded `details` |
 | Multipart upload lifecycle | `uploads.create/retrieve/trigger_action`: project query, asset-option aliases, part URLs and processing/result fields; creation does not transfer bytes |
 | Job discovery | `jobs.list`: `jobs` page wrapper, filters, comma-separated `types`, opaque cursor and project/filter preservation on the next page |
 | Workflow approval decisions | `workflows.with_raw_response.user_approval`: one PUT with workflow, job and node identity and an explicit `approve` or `reject` action; `projectId` only when supplied, because `omit` drops it. Rejection stops a waiting step; it is not general workflow cancellation |
@@ -115,6 +116,7 @@ using the locked environment.
 | Uncertain submissions | `max_retries=0` makes one attempt for model/workflow transport errors and retryable HTTP statuses, even with `Retry-After` |
 | [Read retries](#read-retries) | `with_options(max_retries=2)` retries GET reads and a `get_bulk` POST after a timeout, lost connection, 408, 429 or 5xx, waits for `Retry-After` and leaves the zero-retry client unchanged; through `SDKAdapter`, every allow-listed read retries, and every write, paid call, price check, decision and the automatic job poll (`job(retry=False)`) makes one attempt |
 | Redirect handling | An explicit HTTP client with `follow_redirects=False` prevents a second request; also use `trust_env=False` to avoid ambient proxy configuration |
+| Lane model order | `recommendations.with_raw_response.list_models`: GET `/recommendations/models` with comma-separated `capabilities`, `limit`, `privacy=public` and `projectId` in the query; the page keeps `models` and `nextToken`; a failure is one status error on the zero-retry client |
 | Authentication | Explicit Basic credentials take precedence over ambient Basic credentials; explicit Bearer precedence has the known failure below |
 
 Synthetic responses intentionally cover partial and extended records. Passing
@@ -127,7 +129,8 @@ permission for workers. Reads reuse one HTTP pool per catalog connection;
 retirement returns without waiting for network I/O, and the final reader closes
 the pool. Late results cannot populate the replacement connection. Listing and
 successful schema details are delivered progressively, so startup does not wait
-for all curated schemas before exposing the catalog. Concurrent reads of the
+for the [lane order](#lane-model-order) or the warm-up schemas before exposing the
+catalog. Concurrent reads of the
 same model share one request; a different selected model can finish independently.
 Background delivery preserves unchanged quotes, while explicit model/mode/task
 changes invalidate and re-arm pricing even if their schema is still loading or
@@ -140,8 +143,9 @@ read the service. Every row must convert successfully before a list is cached;
 malformed-record conversion failures become a sanitized `ScenarioError` shared
 by the owner and waiters, so UI/MCP delivery reports `catalog_failed`.
 Public/private reads remain separate, and retirement rejects
-old results. Cache entries are in memory per connection; none persists or
-crosses credentials. The active context also opens
+old results. Cache entries, [recommended lane orders](#lane-model-order) included,
+are in memory per connection; none persists or crosses credentials. The active
+context also opens
 [credential-bound local job storage](JOB_STORAGE.md#identity-and-ownership), and
 its adapter carries the same scope. The local account pseudonym isolates records
 without claiming a server identity or adding it to API requests. API-key requests
@@ -172,6 +176,38 @@ that carries a job raises `EstimateStartedJob` and issues no `Estimate`; see
 Native UI and MCP model quotes use fresh metadata through the selected
 JobSession instead; submission consumes that quote through the coordinator with
 the same raw SDK estimate and no automatic retry.
+
+## Lane model order
+
+Each lane lists its pins first, then the models Scenario recommends for it, then
+the other models by name. The pins are `PINNED_MODELS` in
+[catalog.py](../scenario/core/api/catalog.py): PATINA then Scenario Texture for
+Materials, and the panorama contract allowlist for Environment; those two lanes
+take no recommendation. After the catalog list is published, the warm-up calls
+`SDKAdapter.recommended_models` once per other lane with that lane's capabilities
+(`RECOMMENDED_LANES`). It uses the generated
+[recommendation method](https://docs.scenario.com/api/python/resources/recommendations/methods/list_models)
+through `recommendations.with_raw_response.list_models`: one page of at most 30
+models, `privacy=public`, the selected project in the query and one attempt on
+the zero-retry client, since a missing order only leaves a lane in its default
+order. A malformed page fails whole. The service ranks by capability match and
+use rather than filtering, so the lane's own filters still decide which models it
+lists. `SDKCatalog` caches each lane's order in memory per connection. A failed
+lane keeps its last order, a request without a reply skips the remaining lanes,
+and without any order, as when offline, a lane shows its pins, then names. The
+warm-up then reads the pins and the first 5 recommended models each lane lists.
+
+A model description read (`SDKAdapter.model`, `models.with_raw_response.retrieve`)
+that returns HTTP 410 raises `ModelRetired`, an `AdapterUnavailable` with status
+410, after one attempt. It keeps the requested ID and the reply's
+`details.replacementModelId` only when that passes the adapter's model identifier
+checks (printable, at most 256 characters, not the retired ID); no other reply
+text. `SDKCatalog` raises it as a 410 `ScenarioError` whose text names the
+replacement and remembers the retirement for the connection. A retired pin is
+skipped with one info log line instead of a warning, and its replacement is read
+and listed in its place. A form whose saved model was retired keeps that choice
+and shows the error; it is never switched to the replacement. There is no SDK
+extension or raw fallback.
 
 ## Trained-model catalog reads
 
@@ -232,8 +268,9 @@ Summaries are cached apart from the model details used for forms and quotes,
 never replace them, and are discarded on retirement. Catalog loading does not
 start bulk reads; callers request them explicitly, which bounds read
 amplification. `SDKAdapter.model` raises `AdapterUnavailable` for HTTP 403 or
-404 with fixed text that names the status, and `SDKCatalog` keeps that status
-on its `ScenarioError`. Form and MCP description reads show that text. The job
+404 with fixed text that names the status, or its `ModelRetired` subclass for a
+[retired model](#lane-model-order)'s 410, and `SDKCatalog` keeps that status on its
+`ScenarioError`. Form and MCP description reads show that text. The job
 coordinator's metadata and quote reads call `SDKAdapter.model` directly and
 receive the same text as an `AdapterError`, except a quote's reads of the models
 a request names, which report a `RouteQuoteError` (see
@@ -940,7 +977,7 @@ Generation, workflow runs, price checks (a dry run can start a job),
 `trigger_action` cancellation and upload completion, upload creation, collection
 and tag writes and workflow step decisions keep `max_retries=0`. Collection,
 asset search, upload and team/project discovery reads also keep one attempt for
-now. A status error carries the reply's `Retry-After` as
+now, and so do model recommendations. A status error carries the reply's `Retry-After` as
 `AdapterStatusError.retry_after`, and a request that got no reply raises
 `AdapterUnreachable`, so the [shared job poller](BLENDER_JOB_CONTEXT.md#status-refresh-failures)
 can tell a transient refresh failure from a refusal. The
@@ -951,7 +988,8 @@ allow-listed read and each single-attempt operation through the adapter.
 | --- | --- |
 | Public/private model catalog | `models.list`: explicit page size/status/privacy, `paginationToken`, scope on every page, deduplication and cursor-loop/page-limit failures |
 | Bulk model summaries | `models.get_bulk` through its public raw-response wrapper: at most 50 IDs per request and 200 per call, requested identities only, identical duplicates merged, conflicts rejected, scope and online permission on every request, no partial result; see [trained-model catalog reads](#trained-model-catalog-reads) |
-| Inaccessible model detail | `models.retrieve`: HTTP 403 or 404 raises `AdapterUnavailable`, an `AdapterError` carrying the status and fixed text; other reads and statuses keep the generic error |
+| Inaccessible model detail | `models.retrieve`: HTTP 403 or 404 raises `AdapterUnavailable`, an `AdapterError` carrying the status and fixed text, and 410 its [`ModelRetired`](#lane-model-order) subclass; other reads and statuses keep the generic error |
+| Lane model order | `recommendations.list_models` through its public raw-response wrapper: 1 to 8 capabilities, at most 30 models, `privacy=public`, selected project, one attempt; a page with too many rows or an invalid model ID fails whole; see [lane model order](#lane-model-order) |
 | Public/private workflow catalog | `workflows.list`: SDK REST catalog replaces the need for Studio's public-workflow HTTP bypass; pagination and scope are tested synthetically |
 | Known model-job cancellation | `jobs.trigger_action(action="cancel")` through its public raw-response wrapper: one attempt, selected project, no terminal-state assumption from acknowledgement; coordinator retrieves before and after the action |
 | Waiting workflow step decision | `workflows.user_approval` or `workflows.user_selection` through its public raw-response wrapper ([workflow step decisions](#workflow-step-decisions)): explicit action, one attempt, project override only, status-carrying errors and a matching `job` acknowledgement; called only by the workflow job decision command |

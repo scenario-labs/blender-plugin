@@ -252,7 +252,7 @@ def scan_status(lane):
 
 
 def bases(lane):
-    """Detailed base models of the lane that declare a LoRA slot, curated first."""
+    """Detailed base models of the lane that declare a LoRA slot, in lane order."""
     return trained_offers.lora_bases(trained_lane(lane), list(runtime.state.records.values()))
 
 

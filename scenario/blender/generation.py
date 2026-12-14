@@ -13,16 +13,18 @@ from bpy.app.handlers import persistent
 
 from ..core.api import model_filter, trained_offers
 from ..core.api.catalog import (
-    DEFAULT_MODELS,
     LANE_KIND,
     MOTION_MODELS,
     MULTIVIEW_HINTS,
+    RECOMMENDED_LANES,
     RENDER_LANES,
     USABLE_TRAINED_KINDS,
+    WARM_RECOMMENDED,
     edit3d_models,
     lane_kind,
     mesh_param,
     models_for_lane,
+    pinned_models,
     trained_kind,
 )
 from ..core.api.errors import ScenarioError
@@ -107,17 +109,21 @@ def request_catalog():
         return False
     runtime.state.catalog_error = ""
     runtime.state.catalog_error_selection = None
-    wanted = [m for lane in DEFAULT_MODELS for m in DEFAULT_MODELS[lane]]
+    # The warm-up reads the pins (a retired pin's replacement in its place), then the top
+    # models Scenario recommends for each lane.
+    pinned = pinned_models(catalog.retired_models())
     cached = catalog.load_list_cached("public")
     if cached:
         detailed = []
-        for model_id in wanted:
+        for model_id in pinned:
             record = catalog.load_cached(model_id)
             if record is not None:
                 detailed.append(record)
         set_catalog(cached, detailed)
     runtime.state.catalog_loading = True
-    manager.fetch_catalog(catalog, "public", wanted)
+    manager.fetch_catalog(
+        catalog, "public", pinned, recommend=RECOMMENDED_LANES, warm=WARM_RECOMMENDED
+    )
     trained_models.request(manager, catalog)
     return True
 
@@ -185,12 +191,29 @@ def process_catalog_events():
     return False
 
 
+def lane_ranking():
+    """models_for_lane's retired pins and recommended order, from the selected catalog."""
+    catalog = runtime.state.catalog
+    if catalog is None:
+        return {}
+    return {"retired": catalog.retired_models(), "recommended": catalog.recommended_models()}
+
+
 def set_catalog(records, detailed, *, warmup=False):
     changed = _store_details(detailed)
     for rec in records:
         runtime.state.records.setdefault(rec.id, rec)
+    # The model each form shows now: a reordered list can show another one in a form
+    # without a saved choice (model_key), and the price shown was for the old one.
+    shown = {
+        (scene.session_uid, lane): scene.scenario.lane_state(lane).model_id
+        for scene in bpy.data.scenes
+        for lane in props.GENERATION_LANES
+        if lane not in _MODE_LISTS
+    }
+    ranking = lane_ranking()
     for lane in props.GENERATION_LANES:
-        lane_records = models_for_lane(lane, records)
+        lane_records = models_for_lane(lane, records, **ranking)
         runtime.state.lane_models[lane] = lane_records
         runtime.set_enum_items(
             ("models", lane), [(r.id, r.name, r.short_description) for r in lane_records]
@@ -202,10 +225,14 @@ def set_catalog(records, detailed, *, warmup=False):
         for lane in props.GENERATION_LANES:
             lane_state = scene.scenario.lane_state(lane)
             restore_model_key(lane_state)
-            # A catalog refresh must not re-price forms that are already quoted, unless
-            # it changed the LoRA inputs their trained choice runs through.
+            before = shown.get((scene.session_uid, lane), "NONE")
+            moved = before not in ("NONE", "", lane_state.model_id)
+            # A catalog refresh must not re-price forms that are already quoted, unless it
+            # changed their model or the LoRA inputs their trained choice runs through.
             on_model_changed(
-                bpy.context, lane_state, mark_dirty=_trained_inputs_changed(lane_state, changed)
+                bpy.context,
+                lane_state,
+                mark_dirty=moved or _trained_inputs_changed(lane_state, changed),
             )
     _note_shown(bpy.context.scene)  # the pump need not synchronize it again
     if bpy.context.scene is not None:
@@ -417,7 +444,7 @@ def three_d_models(mode, records):
             and not (_looks_multiview(record) and not single)
         ):
             out.append(record)
-    return models_for_lane("3d", out)
+    return models_for_lane("3d", out, **lane_ranking())
 
 
 def refresh_3d_models(context=None, *, mark_dirty=True, prefetch=True):
@@ -441,7 +468,9 @@ def refresh_edit3d_models(context=None, *, mark_dirty=True, prefetch=True):
     scene = getattr(context, "scene", None) or bpy.context.scene
     if scene is None:
         return
-    records = edit3d_models(scene.scenario.edit3d_task, list(runtime.state.records.values()))
+    records = edit3d_models(
+        scene.scenario.edit3d_task, list(runtime.state.records.values()), **lane_ranking()
+    )
     runtime.state.lane_models["edit3d"] = records
     runtime.set_enum_items(
         ("models", "edit3d"), [(r.id, r.name, r.short_description) for r in records]
@@ -559,8 +588,8 @@ def sync_shown_forms(context=None):
     Scene > New and selecting another scene show forms this session may never
     have synchronized, and mode lists built for another scene's modes. Such a
     change synchronizes the scene's forms and lists once, keeping the prices
-    they have; a form without an explicit model shows its lane's first, curated
-    one, as in a new file. Other ticks check only the visible form, which an
+    they have; a form without an explicit model shows its lane's first
+    model, as in a new file. Other ticks check only the visible form, which an
     undo or a script can leave without rows. Returns whether a form was
     synchronized.
     """

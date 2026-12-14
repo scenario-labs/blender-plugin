@@ -13,7 +13,8 @@ import threading
 import time
 from dataclasses import dataclass
 
-from ..api.errors import ScenarioError
+from ..api.catalog import recommended_warmup
+from ..api.errors import ModelRetiredError, ScenarioError
 
 log = logging.getLogger("scenario.jobs")
 
@@ -41,8 +42,14 @@ class JobManager:
         """Non-spending pricing uses its captured SDK context."""
         self._spawn(self._run_cost_preview, catalog, key, model_id, copy.deepcopy(body))
 
-    def fetch_catalog(self, catalog, privacy="public", model_ids=()):
-        self._spawn(self._run_catalog, catalog, privacy, tuple(model_ids))
+    def fetch_catalog(self, catalog, privacy="public", model_ids=(), *, recommend=None, warm=0):
+        """Read the list, then warm `model_ids`' descriptions in the background.
+
+        With `recommend` ({lane: capabilities}), Scenario's recommended order of
+        each lane is read after the list is published, and the first `warm`
+        recommended models of each lane are warmed too.
+        """
+        self._spawn(self._run_catalog, catalog, privacy, tuple(model_ids), recommend, warm)
 
     def fetch_history(self, catalog, key, token=None, *, append=False):
         self._spawn(self._run_history, catalog, key, token, append)
@@ -152,7 +159,11 @@ class JobManager:
             payload["error"] = "Could not check the Scenario connection"
         self.catalog_events.put(("connection", payload))
 
-    def _run_catalog(self, catalog, privacy, model_ids):
+    def _publish_catalog(self, catalog, privacy, records, detailed, *, warmup):
+        payload = {"catalog": catalog, "privacy": privacy, "records": records, "detailed": detailed}
+        self.catalog_events.put(("catalog", {**payload, "warmup": True} if warmup else payload))
+
+    def _run_catalog(self, catalog, privacy, model_ids, recommend=None, warm=0):
         try:
             records = catalog.fetch_list(privacy=privacy)
         except (ScenarioError, OSError) as err:
@@ -162,24 +173,38 @@ class JobManager:
             return
         # Publish choices before warming schemas: one slow default must not hold
         # the catalog or an independently requested selected model hostage.
-        self.catalog_events.put(
-            (
-                "catalog",
-                {
-                    "catalog": catalog,
-                    "privacy": privacy,
-                    "records": records,
-                    "detailed": [],
-                    "warmup": True,
-                },
-            )
-        )
+        self._publish_catalog(catalog, privacy, records, [], warmup=True)
+        model_ids = list(model_ids)
+        if recommend:
+            try:
+                recommended = catalog.recommend(recommend)
+            except ScenarioError:
+                recommended = {}  # a retired connection; its lanes are discarded anyway
+            except Exception as err:
+                # Recommendations only order the lanes: they keep their pins, then names.
+                log.warning("model recommendations: %s", type(err).__name__)
+                recommended = {}
+            if self._stop.is_set():
+                return
+            if recommended:
+                self._publish_catalog(catalog, privacy, records, [], warmup=True)
+            model_ids += recommended_warmup(records, recommended, warm)
         detailed = []
-        for model_id in model_ids:
+        pending = list(dict.fromkeys(model_ids))
+        wanted = set(pending)
+        while pending:
+            model_id = pending.pop(0)
             if self._stop.is_set():
                 return
             try:
                 record = catalog.get(model_id)
+            except ModelRetiredError as err:
+                # A retired pin: read the replacement Scenario named in its place.
+                replacement = err.replacement
+                log.info("model %s was retired; replacement: %s", model_id, replacement)
+                if replacement is not None and replacement not in wanted:
+                    wanted.add(replacement)
+                    pending.insert(0, replacement)
             except (ScenarioError, OSError) as err:
                 log.warning("model %s: %s", model_id, err)
             else:
@@ -197,12 +222,7 @@ class JobManager:
                 )
         # Rebuild derived lane choices with all available details as before;
         # neither the list nor earlier schemas wait for this final warmup event.
-        self.catalog_events.put(
-            (
-                "catalog",
-                {"catalog": catalog, "privacy": privacy, "records": records, "detailed": detailed},
-            )
-        )
+        self._publish_catalog(catalog, privacy, records, detailed, warmup=False)
 
     def _run_trained(self, catalog):
         try:

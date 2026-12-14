@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 from scenario.core.api import catalog as catalog_module
-from scenario.core.api.errors import ScenarioError
+from scenario.core.api.errors import ModelRetiredError, ScenarioError
 from scenario.core.api.sdk_adapter import (
     MODEL_BULK_LIMIT,
     READ_RETRIES,
@@ -859,6 +859,130 @@ def test_inaccessible_model_detail_keeps_its_status_without_service_text(status)
         assert context.load_cached("private-model") is None
     finally:
         context.close()
+
+
+RETIRED = {
+    "reason": "Fixture Old has been retired. Use Fixture New (fixture-new) instead.",
+    "details": {"modelId": "fixture-old", "replacementModelId": "fixture-new"},
+}
+
+
+@pytest.mark.parametrize("body", [RETIRED, {"reason": "retired"}])
+def test_retired_model_detail_is_remembered_on_its_connection_until_it_reads_again(body):
+    retired = {"fixture-old"}
+
+    def respond(request):
+        model_id = request.url.path.rsplit("/", 1)[-1]
+        if model_id in retired:
+            return httpx.Response(410, json=body)
+        return httpx.Response(200, json={"model": {**ESTIMATE_MODEL, "id": model_id}})
+
+    replacement = "fixture-new" if body is RETIRED else None
+    context, _ = catalog(respond)
+    try:
+        with pytest.raises(ModelRetiredError) as error:
+            context.get("fixture-old")
+        assert isinstance(error.value, ScenarioError)
+        assert (error.value.status, error.value.model_id, error.value.replacement) == (
+            410,
+            "fixture-old",
+            replacement,
+        )
+        assert error.value.reason == (
+            "Scenario retired this model; use fixture-new instead (HTTP 410)"
+            if replacement
+            else "Scenario retired this model (HTTP 410)"
+        )
+        assert "Fixture Old" not in str(error.value)
+        assert context.load_cached("fixture-old") is None
+        assert context.retired_models() == {"fixture-old": replacement}
+        # A later successful read, such as a form's, means the model is no longer retired.
+        retired.clear()
+        assert context.get("fixture-old", refresh=True).id == "fixture-old"
+        assert context.retired_models() == {}
+    finally:
+        context.close()
+
+
+def recommending(calls, answers):
+    def respond(request):
+        assert request.url.path == "/v1/recommendations/models"
+        calls.append(request)
+        answer = answers.get(request.url.params["capabilities"], [])
+        if isinstance(answer, BaseException):
+            raise answer
+        if isinstance(answer, int):
+            return httpx.Response(answer, json={"message": "fixture failure"})
+        return httpx.Response(200, json={"models": [{"id": model_id} for model_id in answer]})
+
+    return respond
+
+
+LANES = {"render_video": ("video2video",), "3d": ("img23d", "txt23d"), "edit3d": ("3d23d",)}
+
+
+@pytest.mark.parametrize("project", [None, "selected-project"])
+def test_recommendations_are_read_once_per_lane_in_scope_and_cached(project):
+    scope = JobScope("https://api.cloud.scenario.com/v1", "local-key-fixture", project)
+    calls = []
+    answers = {
+        "video2video": ["video-best", "video-next", "video-best"],
+        "img23d,txt23d": ["mesh-best"],
+        "3d23d": [],
+    }
+    context, _ = catalog(recommending(calls, answers), scope=scope)
+    try:
+        assert context.recommended_models() == {}
+        expected = {"render_video": ["video-best", "video-next"], "3d": ["mesh-best"], "edit3d": []}
+        assert context.recommend(LANES) == expected
+        assert context.recommended_models() == expected
+        assert [dict(call.url.params) for call in calls] == [
+            {
+                "capabilities": capabilities,
+                "limit": "30",
+                "privacy": "public",
+                **({"projectId": project} if project else {}),
+            }
+            for capabilities in ("video2video", "img23d,txt23d", "3d23d")
+        ]
+        assert all(call.method == "GET" for call in calls)
+    finally:
+        context.close()
+    other, _ = catalog(recommending(calls, answers), scope=scope)
+    try:
+        assert other.recommended_models() == {}  # cached per connection only
+    finally:
+        other.close()
+
+
+def test_failed_lane_keeps_its_last_order_and_a_lost_reply_skips_the_rest():
+    calls = []
+    answers = {"video2video": ["video-best"], "img23d,txt23d": ["mesh-best"], "3d23d": ["edit"]}
+    context, _ = catalog(recommending(calls, answers))
+    try:
+        context.recommend(LANES)
+        calls.clear()
+        # A refused or malformed lane is read once, without retries, and keeps its order.
+        answers.update({"video2video": 503, "img23d,txt23d": ["bad/id"], "3d23d": ["edit-new"]})
+        assert context.recommend(LANES) == {
+            "render_video": ["video-best"],
+            "3d": ["mesh-best"],
+            "edit3d": ["edit-new"],
+        }
+        assert len(calls) == 3
+        calls.clear()
+        answers["video2video"] = httpx.ConnectError("private transport detail")
+        answers["3d23d"] = ["edit-later"]
+        assert context.recommend(LANES)["edit3d"] == ["edit-new"]
+        assert len(calls) == 1  # no reply: the remaining lanes are not asked
+        calls.clear()
+        context.update_online(False)
+        assert context.recommend(LANES)["edit3d"] == ["edit-new"]
+        assert calls == []
+    finally:
+        context.close()
+    with pytest.raises(ScenarioError, match="connection changed"):
+        context.recommend(LANES)
 
 
 def test_trained_models_reuse_cached_lists_and_classify_rest_records():

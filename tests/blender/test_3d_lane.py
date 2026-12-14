@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import json
 import unittest
+from unittest.mock import patch
 
 import bpy
 from helpers import FIXTURES, reset_scene, submodule
@@ -259,11 +260,18 @@ class ThreeDLaneTests(unittest.TestCase):
         ref.param_name, ref.source, ref.asset_id = "image", "ASSET", "asset_fixture"
         return scene, lane, records
 
-    def test_tripo_p2_leads_the_image_models_and_tripo_3_1_stays_listed(self):
+    def recommend(self, *model_ids):
+        """The 3D lane order Scenario recommends, as the selected catalog caches it."""
+        ranking = {"recommended": {"3d": list(model_ids)}}
+        generation = submodule("blender.generation")
+        self.enterContext(patch.object(generation, "lane_ranking", return_value=ranking))
+
+    def test_tripo_p2_leads_the_image_models_when_recommended_and_tripo_3_1_stays_listed(self):
         runtime = submodule("blender.runtime")
         handlers = submodule("blender.handlers")
         runtime.state.reset()
         records = [rec("model_tripo-v3-1-image-to-3d"), rec("model_meshy-7-img23d"), p2_record()]
+        self.recommend(P2)
         handlers.dispatch(
             ("catalog", {"privacy": "public", "records": records, "detailed": records})
         )
@@ -338,13 +346,14 @@ class ThreeDLaneTests(unittest.TestCase):
         self.assertNotIn("faceLimit", other)
         self.assertNotIn("autoSize", other)
 
-    def test_tripo_p2_text_leads_the_text_models_and_starts_a_light_prop_at_real_size(self):
+    def test_tripo_p2_text_leads_text_models_when_recommended_and_starts_a_light_prop(self):
         generation = submodule("blender.generation")
         runtime = submodule("blender.runtime")
         handlers = submodule("blender.handlers")
         tools = submodule("mcp.tools_scenario")
         runtime.state.reset()
         records = [rec("model_meshy-7-txt23d"), p2_text_record()]
+        self.recommend(P2_TEXT)
         handlers.dispatch(
             ("catalog", {"privacy": "public", "records": records, "detailed": records})
         )

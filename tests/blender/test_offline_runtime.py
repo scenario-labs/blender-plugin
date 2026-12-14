@@ -25,6 +25,7 @@ class OfflineRuntimeTests(unittest.TestCase):
         reset_scene()
         self.runtime = submodule("blender.runtime")
         self.generation = submodule("blender.generation")
+        self.catalog_lanes = submodule("core.api.catalog")
         self.pump = submodule("blender.pump")
         self.service = submodule("blender.mcp_service")
         self.service.stop()
@@ -117,6 +118,7 @@ class OfflineRuntimeTests(unittest.TestCase):
         ]
         calls = []
         self.private_reads = []  # the trained-model list each catalog load reads too (#97)
+        self.recommendation_reads = []  # one per recommending lane, after the list
         adapter = submodule("core.api.sdk_adapter")
 
         def respond(request):
@@ -127,6 +129,9 @@ class OfflineRuntimeTests(unittest.TestCase):
                 if fail:
                     return httpx.Response(503, json={"error": "Synthetic catalog outage"})
                 return httpx.Response(200, json={"models": []})
+            if path == "/recommendations/models":
+                self.recommendation_reads.append(threading.current_thread())
+                return httpx.Response(200, json={"models": [model]})
             calls.append((path, threading.current_thread()))
             if fail:
                 return httpx.Response(503, json={"error": "Synthetic catalog outage"})
@@ -142,7 +147,9 @@ class OfflineRuntimeTests(unittest.TestCase):
         self.enterContext(
             patch.object(submodule("core.api.sdk_catalog"), "SDKAdapter", side_effect=factory)
         )
-        self.enterContext(patch.object(self.generation, "DEFAULT_MODELS", {"image": [model["id"]]}))
+        self.enterContext(
+            patch.dict(self.catalog_lanes.PINNED_MODELS, {"image": [model["id"]]}, clear=True)
+        )
         return model, calls
 
     def test_online_catalog_worker_updates_blender_then_offline_refuses_refresh(self):
@@ -164,6 +171,9 @@ class OfflineRuntimeTests(unittest.TestCase):
         self.assertEqual(len(calls), before)
         self.assertEqual([path for path, _ in calls], ["/models", f"/models/{model['id']}"])
         self.assertTrue(all(thread is not threading.main_thread() for _, thread in calls))
+        reads = self.recommendation_reads
+        self.assertEqual(len(reads), len(self.catalog_lanes.RECOMMENDED_LANES))
+        self.assertTrue(all(thread is not threading.main_thread() for thread in reads))
         self.assertEqual(len(self.private_reads), 1)
         self.assertIsNot(self.private_reads[0], threading.main_thread())
         self.assertTrue(self.runtime.state.trained_loaded)
@@ -302,7 +312,9 @@ class OfflineRuntimeTests(unittest.TestCase):
             return result
 
         self.enterContext(patch.object(catalog_module, "SDKAdapter", side_effect=factory))
-        self.enterContext(patch.object(self.generation, "DEFAULT_MODELS", {"image": ["fixture"]}))
+        self.enterContext(
+            patch.dict(self.catalog_lanes.PINNED_MODELS, {"image": ["fixture"]}, clear=True)
+        )
         with online_access(True):
             self.assertTrue(self.generation.request_catalog())
             old = self.runtime.state.catalog
@@ -439,6 +451,135 @@ class OfflineRuntimeTests(unittest.TestCase):
             self.assertFalse(self.runtime.state.catalog_loading)
             self.assertNotIn(model["id"], self.generation._pending_models)
             self.assertEqual(self.runtime.state.records[model["id"]].name, model["name"])
+
+    OLD, NEW = "fixture-old-edit", "fixture-new-edit"
+
+    def lane_service(self, recommendations=200, list_retired=False):
+        """Render Video models with a retired pin, as the SDK adapter reads them."""
+        adapter = submodule("core.api.sdk_adapter")
+
+        def model(model_id, name, inputs=True):
+            row = {"id": model_id, "name": name, "type": "custom", "capabilities": ["video2video"]}
+            return {**row, "inputs": [{"name": "prompt", "type": "string"}]} if inputs else row
+
+        # Names sort the other way: only the pins and recommendations order the lane.
+        listed = [
+            model("fixture-first-edit", "First"),
+            model("fixture-last-edit", "Last"),
+            model("fixture-aaa-edit", "Aaa unranked"),
+            model("fixture-top-edit", "Yankee recommended"),
+            model(self.NEW, "Zeta replacement"),
+        ]
+        if list_retired:
+            listed.append(model(self.OLD, "Old Edit", inputs=False))  # list rows carry no inputs
+        reads, ranking = [], []
+
+        def respond(request):
+            path = request.url.path.removeprefix("/v1")
+            if path == "/models":
+                private = request.url.params.get("privacy") == "private"
+                return httpx.Response(200, json={"models": [] if private else listed})
+            if path == "/recommendations/models":
+                ranking.append(request.url.params["capabilities"])
+                if recommendations != 200:
+                    return httpx.Response(recommendations, json={"error": "Synthetic outage"})
+                video = request.url.params["capabilities"] == "video2video"
+                ids = ["fixture-top-edit", "fixture-last-edit"] if video else []
+                return httpx.Response(200, json={"models": [{"id": i} for i in ids]})
+            model_id = path.removeprefix("/models/")
+            reads.append(model_id)
+            if model_id == self.OLD:
+                details = {"modelId": self.OLD, "replacementModelId": self.NEW}
+                return httpx.Response(
+                    410, json={"reason": "Old Edit has been retired.", "details": details}
+                )
+            return httpx.Response(
+                200, json={"model": next(m for m in listed if m["id"] == model_id)}
+            )
+
+        def factory(credentials, **kwargs):
+            return adapter.SDKAdapter(credentials, transport=httpx.MockTransport(respond), **kwargs)
+
+        self.enterContext(
+            patch.object(submodule("core.api.sdk_catalog"), "SDKAdapter", side_effect=factory)
+        )
+        pins = {"render_video": ["fixture-first-edit", self.OLD]}
+        self.enterContext(patch.dict(self.catalog_lanes.PINNED_MODELS, pins, clear=True))
+        return reads, ranking
+
+    def lane_ids(self, lane="render_video"):
+        return [record.id for record in self.runtime.state.lane_models[lane]]
+
+    def test_recommendations_order_the_lane_and_a_retired_pin_is_replaced_quietly(self):
+        reads, ranking = self.lane_service()
+        with online_access(True):
+            with self.assertLogs("scenario.jobs", level="INFO") as logs:
+                self.assertTrue(self.generation.request_catalog())
+                self.dispatch_workers()
+        # Pins (the replacement in the retired one's place), recommendations, then names.
+        self.assertEqual(
+            self.lane_ids(),
+            [
+                "fixture-first-edit",
+                self.NEW,
+                "fixture-top-edit",
+                "fixture-last-edit",
+                "fixture-aaa-edit",
+            ],
+        )
+        self.assertEqual(len(ranking), len(self.catalog_lanes.RECOMMENDED_LANES))
+        self.assertIn("video2video", ranking)
+        # The warm-up reads the pins, then the top recommended models, each once.
+        self.assertEqual(
+            reads,
+            ["fixture-first-edit", self.OLD, self.NEW, "fixture-top-edit", "fixture-last-edit"],
+        )
+        self.assertEqual([record.levelname for record in logs.records], ["INFO"])
+        self.assertIn(self.OLD, logs.output[0])
+        self.assertNotIn("Old Edit", logs.output[0])
+
+    def test_failed_recommendations_leave_pins_then_names(self):
+        reads, ranking = self.lane_service(recommendations=503)
+        with online_access(True):
+            with self.assertNoLogs("scenario.jobs", level="WARNING"):
+                self.assertTrue(self.generation.request_catalog())
+                self.dispatch_workers()
+        self.assertTrue(self.runtime.state.catalog_loaded)
+        self.assertEqual(self.runtime.state.catalog_error, "")
+        self.assertEqual(
+            self.lane_ids(),
+            [
+                "fixture-first-edit",
+                self.NEW,
+                "fixture-aaa-edit",
+                "fixture-last-edit",
+                "fixture-top-edit",
+            ],
+        )
+        # One attempt per lane, and only the pins are warmed.
+        self.assertEqual(len(ranking), len(self.catalog_lanes.RECOMMENDED_LANES))
+        self.assertEqual(reads, ["fixture-first-edit", self.OLD, self.NEW])
+
+    def test_a_saved_form_on_a_retired_model_keeps_it_and_names_the_replacement(self):
+        reads, _ = self.lane_service(list_retired=True)
+        lane = bpy.context.scene.scenario.lane_state("render_video")
+        lane["model_key"] = self.OLD  # as a reopened blend file saved it
+        with online_access(True):
+            self.assertTrue(self.generation.request_catalog())
+            self.dispatch_workers()
+            self.dispatch_workers()  # the form's own description read
+        self.assertEqual((lane.model_key, lane.model_id), (self.OLD, self.OLD))
+        self.assertEqual(
+            self.generation.lane_error(lane),
+            f"Could not load this model: Scenario retired this model; use {self.NEW} instead "
+            "(HTTP 410)",
+        )
+        # The warm-up's pin, then the form's own read: each catalog event that finds the
+        # form without a description may ask again, as for any failed read.
+        self.assertIn(reads.count(self.OLD), (2, 3, 4))
+        # The retired model, still listed, has lost its pin and follows by name.
+        self.assertEqual(self.lane_ids()[:2], ["fixture-first-edit", self.NEW])
+        self.assertIn(self.OLD, self.lane_ids()[2:])
 
     def test_offline_mcp_start_is_refused_and_online_local_start_works(self):
         with patch.object(self.service, "McpServer", wraps=self.service.McpServer) as constructor:

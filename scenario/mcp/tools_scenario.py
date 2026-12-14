@@ -3882,7 +3882,7 @@ SPECS = (
     ToolSpec(
         "list_models",
         (
-            "List the loaded lane catalog, with curated models first and at most 40 matches, or the trained LoRAs and compositions the native picker offers.\n"
+            "List the loaded lane catalog, with recommended models first and at most 40 matches, or the trained LoRAs and compositions the native picker offers.\n"
             "Args:\n"
             "  - lane: optional string, default image; image, video, 3d, material, audio, render_image, render_video, edit3d or panorama.\n"
             "  - query: optional string, substring of the model name, description or id.\n"

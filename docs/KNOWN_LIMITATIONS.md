@@ -236,7 +236,7 @@ full render-lane desktop acceptance.
   a video; Luma Ray 3.2 Edit's guide frame with keyframes; Meshy's Texture
   Prompt with texture reference images; Tripo v3.0 Texturing's text prompt with
   its image prompt; Recraft V4 Styles' style ID with style reference images; and
-  Meshy Smart Topology's prompt with its image. Over the curated models, the
+  Meshy Smart Topology's prompt with its image. Over its default inventory, the
   weekly payload audit fails only on a file input whose wording names no sibling
   input. Recognized exclusivity wording ("mutually exclusive with", "can't be
   combined with") that involves a setting is listed at `MED`; other wording,

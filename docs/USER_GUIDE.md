@@ -818,7 +818,7 @@ Your view, rendered as a finished still by an image-editing model. The
   appears on **Generate** when the upload finishes; nothing is sent until you
   press it. **Capture again** replaces an uploaded capture after you move the
   camera. The floating composer has the same button, **Capture**.
-- **Model**: GPT Image 2.5 Sunburst by default, or any other image-to-image model.
+- **Model**: the image-to-image model Scenario recommends first, or any other.
 - **Look**: describe the result, for example "weathered steampunk copper,
   overcast light". Left empty, **Prepare look with Prompt Spark** (on by
   default) writes one, with its own price and approval before the render's; turn

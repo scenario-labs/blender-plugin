@@ -1106,6 +1106,73 @@ def test_model_retrieve_denial_is_one_status_error(client_factory, status):
     assert len(requests) == 1
 
 
+def test_model_retrieve_retirement_is_one_status_error_with_decoded_details(client_factory):
+    # The adapter maps HTTP 410 to ModelRetired and reads only details.replacementModelId.
+    requests = []
+    body = {
+        "reason": "Fixture Model 1 has been retired. Use Fixture Model 2 instead.",
+        "details": {"modelId": "fixture-model-1", "replacementModelId": "fixture-model-2"},
+    }
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(410, json=body)
+
+    sdk = client_factory(respond).with_options(max_retries=2)
+    with pytest.raises(APIStatusError) as error:
+        sdk.models.with_raw_response.retrieve("fixture-model-1", project_id=PROJECT)
+    assert error.value.status_code == 410
+    assert error.value.body == body
+    assert len(requests) == 1
+    assert requests[0].url.path == "/v1/models/fixture-model-1"
+    assert dict(requests[0].url.params) == {"projectId": PROJECT}
+
+
+@pytest.mark.parametrize("project", [None, PROJECT])
+def test_model_recommendations_send_comma_capabilities_and_keep_the_ranked_page(
+    client_factory, project
+):
+    # SDKAdapter.recommended_models reads one page through the zero-retry client.
+    requests = []
+    page = {
+        "models": [{"id": "fixture-best", "futureField": True}, {"id": "fixture-next"}],
+        "nextToken": "fixture-next",
+    }
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(200, json=page)
+
+    sdk = client_factory(respond)
+    options = {"project_id": project} if project else {}
+    response = sdk.recommendations.with_raw_response.list_models(
+        capabilities=["img23d", "txt23d"], limit=30, privacy="public", **options
+    )
+    assert json.loads(response.read()) == page
+    assert len(requests) == 1
+    assert (requests[0].method, requests[0].url.path) == ("GET", "/v1/recommendations/models")
+    assert dict(requests[0].url.params) == {
+        "capabilities": "img23d,txt23d",
+        "limit": "30",
+        "privacy": "public",
+        **({"projectId": project} if project else {}),
+    }
+
+
+def test_model_recommendations_failure_is_one_status_error_without_retries(client_factory):
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(503, json={"message": "fixture outage"}, headers={"Retry-After": "0"})
+
+    sdk = client_factory(respond)
+    with pytest.raises(APIStatusError) as error:
+        sdk.recommendations.with_raw_response.list_models(capabilities=["3d23d"], limit=30)
+    assert error.value.status_code == 503
+    assert len(requests) == 1
+
+
 def _collection_record(**changes):
     return {
         "id": "fixture-collection",

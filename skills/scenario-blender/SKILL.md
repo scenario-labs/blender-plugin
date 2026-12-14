@@ -146,8 +146,8 @@ through `prepare_result_application` with `purpose: "world"` and the image's `as
 ## Related skills
 
 These live in [scenario-labs/skills](https://github.com/scenario-labs/skills), not in this
-repository: install them with `npx skills add scenario-labs/skills`, or load one with `skill_get`
-(Scenario MCP).
+repository: load a missing one with `skill_get` (Scenario MCP), or ask the user to install them
+with `npx skills add scenario-labs/skills`.
 
 - `scenario-3d`: choosing an image-to-3D model for the `3d` lane.
 - `scenario-skyboxes`: the `panorama` lane and a 360 environment for the World.

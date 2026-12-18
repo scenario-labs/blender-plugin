@@ -5,8 +5,8 @@
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
     "@commitlint/types": "^21.3.0",
-    "@fast-check/vitest": "^0.6.1",
-    "@types/node": "^24.19.4",
+    "@fast-check/vitest": "^0.6.2",
+    "@types/node": "^24.19.5",
     "fast-check": "^4.11.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"

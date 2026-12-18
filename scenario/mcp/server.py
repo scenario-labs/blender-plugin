@@ -13,7 +13,7 @@ import socket
 import socketserver
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from . import protocol
 
@@ -26,6 +26,8 @@ REJECT_DRAIN_TIMEOUT = 1.0
 IDLE_TIMEOUT = 60.0
 BIND_HOST = "127.0.0.1"
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+# ?toolsets= on the /mcp URL: core (default) lists the core and the catalog, full every tool.
+TOOLSETS = ("core", "full")
 _running = threading.local()
 
 
@@ -283,13 +285,29 @@ class McpServer:
             if not self.process_pending():
                 stop_event.wait(interval)
 
-    def handle(self, message):
+    def handle(self, message, full=False):
         response = protocol.handle_message(
-            message, self.registry, self.server_info, executor=self.executor, observer=self.observer
+            message,
+            self.registry,
+            self.server_info,
+            executor=self.executor,
+            observer=self.observer,
+            full=full,
         )
         if isinstance(message, dict) and message.get("method") == "tools/call":
             self.calls_served += 1
         return response
+
+
+def toolsets(query):
+    """The tool surface a /mcp query asks for, or None for an invalid or repeated value."""
+    try:
+        values = parse_qs(query, keep_blank_values=True, strict_parsing=bool(query)).get(
+            "toolsets", ["core"]
+        )
+    except ValueError:
+        return None
+    return values[0] if len(values) == 1 and values[0] in TOOLSETS else None
 
 
 def _make_handler(server):
@@ -389,8 +407,13 @@ def _make_handler(server):
         def do_POST(self):
             if not self._admitted():
                 return
-            if self.path.rstrip("/") != "/mcp":
+            target = urlsplit(self.path)
+            if target.path.rstrip("/") != "/mcp":
                 return self._reject(404, {"error": "not found"})
+            surface = toolsets(target.query)
+            if surface is None:
+                # A silently wrong tool surface is worse than a failed connection.
+                return self._reject(400, protocol.invalid_toolsets())
             length = self._content_length()
             if length is None:
                 return self._reject(400, {"error": "invalid request framing"})
@@ -400,10 +423,11 @@ def _make_handler(server):
             message, parse_error = protocol.parse_body(raw)
             if parse_error:
                 return self._send(400, parse_error)
+            full = surface == "full"
             if isinstance(message, list):
-                responses = [r for r in (server.handle(m) for m in message) if r is not None]
+                responses = [r for r in (server.handle(m, full) for m in message) if r is not None]
                 return self._send(200, responses) if responses else self._send(202)
-            response = server.handle(message)
+            response = server.handle(message, full)
             if response is None:
                 return self._send(202)
             self._send(200, response)

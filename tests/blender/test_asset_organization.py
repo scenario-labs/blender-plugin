@@ -198,14 +198,17 @@ class AssetOrganizationToolTests(unittest.TestCase):
 
     def test_tools_are_registered_with_their_annotations(self):
         specs = {spec.name: spec for spec in self.tools.SPECS}
+        # (readOnlyHint, destructiveHint); every tool also sets idempotentHint and openWorldHint.
         expected = {
-            "list_collections": {"readOnlyHint": True},
-            "prepare_asset_organization": {"readOnlyHint": True},
-            "apply_asset_organization": {"destructiveHint": True},
-            "asset_organization_status": {"readOnlyHint": True},
+            "list_collections": (True, False),
+            "prepare_asset_organization": (True, False),
+            "apply_asset_organization": (False, True),
+            "asset_organization_status": (True, False),
         }
-        for name, annotations in expected.items():
-            self.assertEqual(specs[name].annotations, annotations, name)
+        for name, hints in expected.items():
+            annotations = specs[name].annotations
+            pair = (annotations["readOnlyHint"], annotations["destructiveHint"])
+            self.assertEqual(pair, hints, name)
             self.assertFalse(specs[name].offthread, name)
         names = set(submodule("blender.mcp_service").build_registry().names())
         self.assertLessEqual(set(expected), names)

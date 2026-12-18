@@ -1270,7 +1270,9 @@ The local `scenario-blender` server connects agents to your open scene. The host
 usage; connect both if you need both.
 
 Each square below is one tool of the local server, grouped by family. Hover over or
-tap a square to see its name.
+tap a square to see its name. An agent first sees the most used tools and finds the
+others, such as Film, Blockout and asset organization, in the server's tool catalog;
+adding `?toolsets=full` to the server URL lists them all.
 
 <!-- tool-map:start -->
 

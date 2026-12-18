@@ -47,6 +47,7 @@ gui-check:
 
 mcp-docs:
 	$(UV) run --locked --no-env-file python tools/gen_mcp_docs.py --write
+	MCP_SNAPSHOT_WRITE=1 $(UV) run --locked --no-env-file python -m pytest -q tests/unit/test_mcp_snapshot.py
 
 docs:
 	$(UV) run --locked --no-env-file python tools/build_docs_html.py

@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: 2026 Scenario Inc.
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: MCP check
+
+# Checks the committed snapshot of the local MCP server's tools against the
+# shared rules (components policy/mcp.md). tests/unit/test_mcp_snapshot.py keeps
+# the snapshot equal to what the server sends.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  mcp-check:
+    name: mcp-check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # components needs Node 24, which .nvmrc also pins.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - uses: scenario-labs/components/mcp-check@1a72a6491a76504dedb1f8891a6efb501781aa0b # v0.3.0
+        with:
+          snapshot: tests/mcp/tools.json

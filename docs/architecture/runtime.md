@@ -22,8 +22,10 @@ runtime acceptance have separate gates.
   Online Access, maintains shared job delivery and redraws when events arrive or
   drawn job rows or prices change. GUI timer handling differs from headless execution.
 - **Local MCP** ([server.py](../../scenario/mcp/server.py),
+  [catalog.py](../../scenario/mcp/catalog.py),
   [tools_scenario.py](../../scenario/mcp/tools_scenario.py),
-  [mcp_service.py](../../scenario/blender/mcp_service.py)): Queues scene tools for
+  [mcp_service.py](../../scenario/blender/mcp_service.py)): Lists a core of tools and
+  serves the rest through a tool catalog; queues scene tools for
   main-thread execution; model listing/schema use the same SDK catalog as the UI,
   all model generation lanes use the shared session; prototype records remain
   local snapshots.

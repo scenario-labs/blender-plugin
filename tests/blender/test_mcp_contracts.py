@@ -129,12 +129,11 @@ class McpContractTests(unittest.TestCase):
                             method(args)
             manager.assert_not_called()
 
-    def test_http_discovery_exposes_all_real_tool_contracts(self):
-        protocol = submodule("mcp.protocol")
+    def test_http_discovery_serves_the_committed_snapshot(self):
+        from gen_mcp_docs import ROOT
+
         server_module = submodule("mcp.server")
-        registry = protocol.Registry()
-        for spec in (*submodule("mcp.tools_blender").SPECS, *self.tools.SPECS):
-            registry.add(spec)
+        registry = submodule("blender.mcp_service").build_registry()
         with socket.socket() as reservation:
             reservation.bind(("127.0.0.1", 0))
             port = reservation.getsockname()[1]
@@ -146,73 +145,34 @@ class McpContractTests(unittest.TestCase):
         )
         try:
             host, port = server.start()
-            request = urllib.request.Request(
-                f"http://{host}:{port}/mcp",
-                data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode(),
-                headers={"Content-Type": "application/json"},
+
+            def post(path, method):
+                request = urllib.request.Request(
+                    f"http://{host}:{port}{path}",
+                    data=json.dumps(
+                        {"jsonrpc": "2.0", "id": 1, "method": method, "params": {}}
+                    ).encode(),
+                    headers={"Content-Type": "application/json"},
+                )
+                with urllib.request.urlopen(request, timeout=5) as response:
+                    return json.load(response)["result"]
+
+            listed = post("/mcp", "tools/list")["tools"]
+            every = post("/mcp?toolsets=full", "tools/list")["tools"]
+            # The unit tests write this snapshot from the tool sources; the installed server
+            # sends exactly the same tools, so CI's mcp-check covers what agents receive. Each
+            # listing is compared on its own, so neither can make up for the other.
+            snapshot = json.loads((ROOT / "tests/mcp/tools.json").read_text(encoding="utf-8"))
+            core = [tool for tool in snapshot["tools"] if "_meta" not in tool]
+            self.assertEqual(listed, snapshot["tools"][: len(core)])
+            self.assertEqual(listed, core)
+            self.assertEqual(len(every), len(snapshot["tools"]))
+            self.assertEqual(
+                {tool["name"]: tool for tool in every},
+                {tool["name"]: tool for tool in snapshot["tools"]},
             )
-            with urllib.request.urlopen(request, timeout=5) as response:
-                tools = json.load(response)["result"]["tools"]
-            self.assertEqual(len(tools), 88)
-            for name in (
-                "capture_views",
-                "workflow_job_steps",
-                "decide_workflow_step",
-                "list_assets",
-                "search_assets",
-                "list_collections",
-                "prepare_asset_organization",
-                "apply_asset_organization",
-                "asset_organization_status",
-                "list_workflows",
-                "workflow_schema",
-                "estimate_workflow",
-                "run_workflow",
-                "discard_workflow_estimate",
-                "prepare_film_composition",
-                "film_composition_review",
-                "estimate_film_composition",
-                "generate_film_composition",
-                "prepare_film_review",
-                "film_review_status",
-                "build_film_review",
-                "film_export_sources",
-                "prepare_film_export",
-                "render_film_export",
-                "film_export_review",
-                "film_case_study_sources",
-                "prepare_film_case_study",
-                "export_film_case_study",
-                "film_case_study_review",
-                "film_capture_sources",
-                "prepare_film_capture",
-                "render_film_capture",
-                "film_capture_review",
-                "upload_film_capture",
-                "film_shot_sources",
-                "film_timeline_sources",
-                "prepare_film_timeline",
-                "film_timeline_review",
-                "build_film_timeline",
-                "prepare_film_shot",
-                "film_shot_review",
-                "build_film_shot",
-                "estimate_film_task",
-                "approve_film_task",
-                "film_recipe",
-                "bind_film_upload",
-                "discard_film_estimate",
-                "estimate_blockout",
-                "approve_blockout",
-                "read_model_text",
-                "inspect_result_previews",
-                "recover_cloud_job",
-                "model_defaults",
-            ):
-                self.assertIn(name, {tool["name"] for tool in tools})
-            for tool in tools:
-                self.assertIn("Args:", tool["description"])
-                self.assertIn("Returns:", tool["description"])
+            self.assertEqual(post("/mcp", "initialize")["instructions"], snapshot["instructions"])
+            for tool in every:
                 if tool["name"] in {"job_status", "wait_for_job", "import_result"}:
                     self.assertLessEqual({"job_id", "id"}, set(tool["inputSchema"]["properties"]))
                     self.assertEqual(tool["inputSchema"]["required"], [])
@@ -224,4 +184,5 @@ class McpContractTests(unittest.TestCase):
 
         expected = {tool["name"] for _, path in GROUPS for tool in parse_specs(ROOT / path)}
         service = submodule("blender.mcp_service")
-        self.assertEqual(set(service.build_registry().names()), expected)
+        catalog = submodule("mcp.catalog")
+        self.assertEqual(set(service.build_registry().names()), expected | set(catalog.GATEWAY))

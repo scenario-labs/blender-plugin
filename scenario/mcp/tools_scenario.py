@@ -2598,9 +2598,12 @@ def _schema(props, required=()):
 _JOB_REF = {
     "job_id": {
         "type": "string",
-        "description": "Scenario job id (job_...) or the local_id returned by generate",
+        "description": "Scenario job ID (job_...) or the local_id generate returned.",
     },
-    "id": {"type": "string", "description": "Same as job_id, kept for compatibility"},
+    "id": {
+        "type": "string",
+        "description": "Same as job_id, kept for compatibility; job_id wins when both are sent.",
+    },
 }
 
 
@@ -2609,7 +2612,6 @@ SPECS = (
         "list_assets",
         (
             "Read one asset-library page using the selected credentials and optional project scope.\n"
-            "Args: public defaults to false (owned assets); page_size is 1 to 100, default 40; pagination_token and collection_id are optional.\n"
             "Returns: asset IDs, names, descriptions, MIME types, generation types, tags, collection IDs and next_pagination_token.\n"
             'Example: {"page_size": 20}.\n'
             "Reuse the same filters with the returned cursor. Ordering can change between reads. No download URLs, file bytes, complete text previews, upload or generation are returned or started.\n"
@@ -2617,20 +2619,39 @@ SPECS = (
         ),
         _schema(
             {
-                "public": {"type": "boolean"},
-                "page_size": {"type": "integer", "minimum": 1, "maximum": 100},
-                "pagination_token": {"type": "string"},
-                "collection_id": {"type": "string"},
+                "public": {
+                    "type": "boolean",
+                    "description": "true for public assets; default false, the owned assets.",
+                },
+                "page_size": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "Assets per page, 1 to 100 (default 40).",
+                },
+                "pagination_token": {
+                    "type": "string",
+                    "description": "next_pagination_token from the previous page, with the same filters.",
+                },
+                "collection_id": {
+                    "type": "string",
+                    "description": "Only assets in this collection, from list_collections (catalog).",
+                },
             }
         ),
         list_assets,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": True,
+        },
+        title="List Library Assets",
     ),
     ToolSpec(
         "search_assets",
         (
             "Search asset-library metadata through the shared SDK session.\n"
-            "Args: query is required nonempty text, at most 4096 characters; public defaults to false; limit is 1 to 100 (default 40), offset is nonnegative (default 0).\n"
             "Returns: reusable asset metadata, estimated_total and next_offset; a total is an estimate, not a stable snapshot.\n"
             'Example: {"query": "ceramic cup", "limit": 20}.\n'
             "Continue with the same query/public selection and returned offset. Signed URLs, indexed text bodies and account identifiers are omitted. No upload, generation, file download or organization write.\n"
@@ -2638,21 +2659,43 @@ SPECS = (
         ),
         _schema(
             {
-                "query": {"type": "string", "minLength": 1, "maxLength": 4096},
-                "public": {"type": "boolean"},
-                "limit": {"type": "integer", "minimum": 1, "maximum": 100},
-                "offset": {"type": "integer", "minimum": 0},
+                "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "description": "Nonempty search text, at most 4096 characters.",
+                },
+                "public": {
+                    "type": "boolean",
+                    "description": "true to search public assets; default false, the owned assets.",
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "Results per page, 1 to 100 (default 40).",
+                },
+                "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Results to skip (default 0); pass the returned next_offset with the same query.",
+                },
             },
             ["query"],
         ),
         search_assets,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": True,
+        },
+        title="Search Library Assets",
     ),
     ToolSpec(
         "list_collections",
         (
             "Read one page of Scenario collections in Blender's selected credential and optional project scope.\n"
-            "Args: page_size is 1 to 100, default 50; pagination_token is optional, from the previous page.\n"
             "Returns: collections[] with collection_id, name, asset_count, model_count and updated_at, plus next_pagination_token.\n"
             'Example: {"page_size": 20}.\n'
             "Use a returned collection_id with prepare_asset_organization or as the list_assets collection_id filter. No cursor is followed automatically. Thumbnail URLs and owner IDs are omitted. No write, upload or generation.\n"
@@ -2660,23 +2703,31 @@ SPECS = (
         ),
         _schema(
             {
-                "page_size": {"type": "integer", "minimum": 1, "maximum": 100},
-                "pagination_token": {"type": "string"},
+                "page_size": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "Collections per page, 1 to 100 (default 50).",
+                },
+                "pagination_token": {
+                    "type": "string",
+                    "description": "next_pagination_token from the previous page.",
+                },
             }
         ),
         list_collections,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": True,
+        },
+        title="List Collections",
     ),
     ToolSpec(
         "prepare_asset_organization",
         (
             "Read the current tags and collection memberships of library assets and prepare one reviewed collection or tag change, without sending it.\n"
-            "Args:\n"
-            "  - operation: required, add_to_collection, remove_from_collection, update_tags or create_collection.\n"
-            "  - asset_ids: 1 to 49 unique asset IDs from list_assets or search_assets; optional only for create_collection, whose assets are added after the create.\n"
-            "  - collection_id: required for add_to_collection and remove_from_collection, from list_collections.\n"
-            "  - collection_name: required for create_collection; an existing exact name is refused and its IDs returned.\n"
-            "  - add_tags, remove_tags: for update_tags, at most 30 unique tags each, without commas; a tag cannot be in both.\n"
             "Returns: context_id, review_id, phase (READY, UNCHANGED or REJECTED; PREPARING while the read is pending), project_id (null for the key's own scope), operation, collection_id/collection_name, assets[] with asset_id, name, tags, in_collection and change, missing_asset_ids, existing_collection_ids, request_count, expires_in, message, notice and note.\n"
             'Example: {"operation": "add_to_collection", "asset_ids": ["asset-id"], "collection_id": "collection-id"}.\n'
             "Show the per-asset change and notice to the user and obtain explicit approval before apply_asset_organization. The change will be immediate Scenario account metadata, uses no credits and is not reversed by Blender Undo. A READY review expires after 10 minutes. This organizes assets in Blender's selected connection; collection rename/delete and model collections are hosted-server operations.\n"
@@ -2692,45 +2743,82 @@ SPECS = (
                         "update_tags",
                         "create_collection",
                     ],
+                    "description": "add_to_collection, remove_from_collection, update_tags or create_collection.",
                 },
                 "asset_ids": {
                     "type": "array",
                     "items": {"type": "string"},
                     "maxItems": 49,
                     "uniqueItems": True,
+                    "description": "1 to 49 unique asset IDs from list_assets or search_assets; optional only for create_collection, whose assets are added after the create.",
                 },
-                "collection_id": {"type": "string"},
-                "collection_name": {"type": "string"},
-                "add_tags": {"type": "array", "items": {"type": "string"}, "maxItems": 30},
-                "remove_tags": {"type": "array", "items": {"type": "string"}, "maxItems": 30},
+                "collection_id": {
+                    "type": "string",
+                    "description": "Required for add_to_collection and remove_from_collection, from list_collections.",
+                },
+                "collection_name": {
+                    "type": "string",
+                    "description": "Required for create_collection; an existing exact name is refused and its IDs returned.",
+                },
+                "add_tags": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "maxItems": 30,
+                    "description": "For update_tags: at most 30 unique tags to add, without commas, none also in remove_tags.",
+                },
+                "remove_tags": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "maxItems": 30,
+                    "description": "For update_tags: at most 30 unique tags to remove, without commas, none also in add_tags.",
+                },
             },
             ["operation"],
         ),
         prepare_asset_organization,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
+        title="Prepare an Organization Change",
     ),
     ToolSpec(
         "apply_asset_organization",
         (
             "Apply one READY organization review once, after the user explicitly approved its shown change.\n"
-            "Args: context_id and review_id are required, from prepare_asset_organization.\n"
             "Returns: the review with message and note, and either phase FINISHED and result {state VERIFIED, PARTIAL, UNCONFIRMED or REJECTED, requests_sent, collection_id, created_collection_id, create_outcome, outcomes[] with asset_id, state, status, tags and in_collection}, or result null when the outcome is unknown; or phase NOT_SENT with result null when nothing was sent, with any collection that took the name in existing_collection_ids.\n"
             'Example: {"context_id": "from-prepare", "review_id": "from-prepare"}.\n'
             "Assets already in the collection are skipped; if another client added one after the review, the rest are sent again within a fixed bound. Nothing else is retried, then the assets are read back. Never repeat UNCONFIRMED work: inspect with list_assets, then prepare a new review, which reads the current state first. After a timeout or error from this call, even one saying the tool was not executed, call asset_organization_status first: it shows whether the review is still READY, applying or finished, and a review never applies twice. A connection change during apply reports an unknown outcome in this context. Spends no credits; Blender Undo does not reverse it.\n"
             "Platform equivalent: collection_add_assets, collection_remove_assets, collection_create, asset_add_tags and asset_remove_tags, through the shared SDK."
         ),
         _schema(
-            {"context_id": {"type": "string"}, "review_id": {"type": "string"}},
+            {
+                "context_id": {
+                    "type": "string",
+                    "description": "context_id from prepare_asset_organization.",
+                },
+                "review_id": {
+                    "type": "string",
+                    "description": "review_id from prepare_asset_organization.",
+                },
+            },
             ["context_id", "review_id"],
         ),
         apply_asset_organization,
-        {"destructiveHint": True},
+        {
+            "readOnlyHint": False,
+            "destructiveHint": True,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
+        title="Apply an Organization Change",
     ),
     ToolSpec(
         "asset_organization_status",
         (
             "Inspect an organization review, including an apply whose call timed out, or discard a review that is not applying.\n"
-            "Args: context_id and review_id are required, from prepare_asset_organization; action is status (default) or discard.\n"
             "Returns: the same review payload as prepare_asset_organization or apply_asset_organization, with the current phase, result when finished, message and note.\n"
             'Example: {"context_id": "from-prepare", "review_id": "from-prepare", "action": "status"}.\n'
             "Never sends an organization write. Reviews live in this Blender session only: a file load, credential or project change discards them, and a write already sent keeps its effect.\n"
@@ -2738,20 +2826,35 @@ SPECS = (
         ),
         _schema(
             {
-                "context_id": {"type": "string"},
-                "review_id": {"type": "string"},
-                "action": {"type": "string", "enum": ["status", "discard"]},
+                "context_id": {
+                    "type": "string",
+                    "description": "context_id from prepare_asset_organization.",
+                },
+                "review_id": {
+                    "type": "string",
+                    "description": "review_id from prepare_asset_organization.",
+                },
+                "action": {
+                    "type": "string",
+                    "enum": ["status", "discard"],
+                    "description": "status (default) or discard.",
+                },
             },
             ["context_id", "review_id"],
         ),
         asset_organization_status,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+        title="Organization Review Status",
     ),
     ToolSpec(
         "list_workflows",
         (
             "List workflows in the selected credential/project scope without spending.\n"
-            "Args: privacy is private (default) or public; query filters id/name/description; offset defaults to 0 and limit is 1 to 40 (default 40).\n"
             "Returns: workflows, total matching rows and next_offset, or an explicit catalog error.\n"
             'Example: {"privacy": "public", "query": "image", "limit": 20}.\n'
             "Each call reads the bounded complete catalog before local filtering/paging; ordering can change between calls. Context changes reject delivery. No upload or generation.\n"
@@ -2759,109 +2862,185 @@ SPECS = (
         ),
         _schema(
             {
-                "privacy": {"type": "string", "enum": ["private", "public"]},
-                "query": {"type": "string"},
-                "offset": {"type": "integer", "minimum": 0},
-                "limit": {"type": "integer", "minimum": 1, "maximum": 40},
+                "privacy": {
+                    "type": "string",
+                    "enum": ["private", "public"],
+                    "description": "private (default) or public.",
+                },
+                "query": {
+                    "type": "string",
+                    "description": "Text matched against workflow id, name and description.",
+                },
+                "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Workflows to skip (default 0).",
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 40,
+                    "description": "Workflows per page, 1 to 40 (default 40).",
+                },
             }
         ),
         list_workflows,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": True,
+        },
+        title="List Workflows",
     ),
     ToolSpec(
         "workflow_schema",
         (
             "Read a workflow's declared input definitions without spending.\n"
-            "Args: workflow_id is required.\n"
             "Returns: workflow_id, name, description and original inputs with conditional/default/file definitions.\n"
             'Example: {"workflow_id": "workflow-example"}.\n'
             "This does not prove every workflow feature is supported; estimate_workflow validates supported input forms with fresh metadata before pricing. For file inputs, use Library asset IDs or imported asset IDs from upload_reference or capture_reference.\n"
             "Platform equivalent: workflow_get."
         ),
-        _schema({"workflow_id": {"type": "string"}}, ["workflow_id"]),
+        _schema(
+            {
+                "workflow_id": {
+                    "type": "string",
+                    "description": "The workflow ID from list_workflows.",
+                }
+            },
+            ["workflow_id"],
+        ),
         workflow_schema,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": True,
+        },
+        title="Get a Workflow Schema",
     ),
     ToolSpec(
         "estimate_workflow",
         (
             "Request a free exact workflow price bound to the selected scene and connection.\n"
-            "Args: workflow_id is required; parameters is an input object (default empty).\n"
             "Returns: quote_id, workflow_id, original parameters, normalized payload, cu_cost_exact, mesh_sources, loop_steps, quote_may_understate and cost_warning. loop_steps counts loop nodes (for-each, or any node carrying a ForEach field) in the workflow definition, or is null when coverage is unknown, including an empty flow not marked hasFlow false; when quote_may_understate is true the price covers one loop pass and the final charge can be higher. Show cost_warning with the price; it does not block approval.\n"
             'Example: {"workflow_id": "workflow-example", "parameters": {"prompt": "a cup"}}.\n'
             "No paid submission or upload. Review the normalized payload and exact price; run_workflow requires the same original parameters and explicit approved_cost. Scene, file, credential or project changes require a fresh estimate.\n"
             "Platform equivalent: dry_run on workflow_run."
         ),
         _schema(
-            {"workflow_id": {"type": "string"}, "parameters": {"type": "object"}}, ["workflow_id"]
+            {
+                "workflow_id": {
+                    "type": "string",
+                    "description": "The workflow ID from list_workflows.",
+                },
+                "parameters": {
+                    "type": "object",
+                    "description": "The workflow's inputs, as workflow_schema (catalog) describes them (default empty).",
+                },
+            },
+            ["workflow_id"],
         ),
         estimate_workflow,
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
+        title="Estimate a Workflow",
     ),
     ToolSpec(
         "run_workflow",
         (
             "Approve one unchanged workflow estimate and persist its identity before paid dispatch.\n"
-            "Args: workflow_id, quote_id and approved_cost are required; parameters must match estimate_workflow's original parameters. approved_cost must be its exact cu_cost_exact string.\n"
             "Returns: local_id, saved state, loop_steps, quote_may_understate, cost_warning and note; use job_status, wait_for_job and explicit result application. job_status cu_cost_exact remains the approved quote, not the final charge.\n"
             'Example: {"workflow_id": "workflow-example", "quote_id": "approved-quote", "parameters": {"prompt": "a cup"}, "approved_cost": "1.25"}.\n'
-            "Consumes the quote before persistence. Never repeat an uncertain submission; inspect saved jobs. Closing views does not stop it. No automatic scene import. A running workflow cannot be canceled. Waiting approval and selection steps are read with workflow_job_steps and decided only with the user's explicit choice through decide_workflow_step; rejecting a step stops the workflow.\n"
+            "Consumes the quote before persistence. Never repeat an uncertain submission; inspect saved jobs. Closing views does not stop it. No automatic scene import. A running workflow cannot be canceled. Waiting approval and selection steps are read with workflow_job_steps (catalog) and decided only with the user's explicit choice through decide_workflow_step (catalog); rejecting a step stops the workflow.\n"
             "Platform equivalent: workflow_run."
         ),
         _schema(
             {
-                "workflow_id": {"type": "string"},
-                "parameters": {"type": "object"},
-                "quote_id": {"type": "string"},
-                "approved_cost": {"type": "string"},
+                "workflow_id": {"type": "string", "description": "The estimated workflow's ID."},
+                "parameters": {
+                    "type": "object",
+                    "description": "Exactly the parameters sent to estimate_workflow.",
+                },
+                "quote_id": {"type": "string", "description": "quote_id from estimate_workflow."},
+                "approved_cost": {
+                    "type": "string",
+                    "description": "The exact cu_cost_exact string the user explicitly approved, unchanged.",
+                },
             },
             ["workflow_id", "quote_id", "approved_cost"],
         ),
         run_workflow,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
+        title="Run a Workflow",
     ),
     ToolSpec(
         "discard_workflow_estimate",
         (
             "Discard one ready unsubmitted workflow approval without changing saved jobs.\n"
-            "Args: quote_id is required.\n"
             "Returns: discarded=true.\n"
             'Example: {"quote_id": "unused-workflow-quote"}.\n'
             "This only releases local approval authority; it does not cancel remote work, upload inputs or request another price. Used quotes remain unusable.\n"
             "Platform equivalent: none; local estimate lifecycle."
         ),
-        _schema({"quote_id": {"type": "string"}}, ["quote_id"]),
+        _schema(
+            {"quote_id": {"type": "string", "description": "quote_id from estimate_workflow."}},
+            ["quote_id"],
+        ),
         discard_workflow_estimate,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+        title="Discard a Workflow Estimate",
     ),
     ToolSpec(
         "workflow_job_steps",
         (
             "Read a saved workflow job's waiting approval and selection steps again so the user can review them; decides nothing.\n"
-            "Args:\n"
-            "  - context_id: required string, current context from list_local_jobs.\n"
-            "  - request_id: required string, the saved workflow job's request_id.\n"
             "Returns: context_id, request_id, workflow_id, revision, state, remote_status, cu_cost_exact (the job's approved price), awaiting_decision, steps, decision_error, delivery_paused and error. Each step has node_id, type (user-approval or user-selection), iteration_index, loop_node_id, depends_on, review_asset_ids (at most 50 of review_asset_total), items (a selection's frozen candidates: asset IDs or texts per item_kind), min, max, actions (the decisions that may be sent), blocked, blocked_reason, links_complete and review_id; never signed URLs.\n"
             'Example: {"context_id": "from-list", "request_id": "from-list"}.\n'
-            "A remote job is retrieved once more, or the read already in flight is awaited; a job no longer remote returns without a request and with no steps. An automatically polled job stays polled and a paused or restarted job stays paused. Requires Online Access for a remote job; unknown and non-workflow jobs are rejected. Each call is one more status read, plus one read of the workflow's definition for its step links the first time a step is seen waiting, so follow a job with job_status or wait_for_job and call this only to review steps before a decision. Show each step, its review assets or items and the approved price to the user before decide_workflow_step. A selection blocked as loop (it feeds a ForEach loop, a nested workflow or an unlisted node type, which the approved price may not cover), unverified (the links between the workflow's steps could not be read and the workflow contains such a node, so it may feed one) or unsupported offers only reject; unidentified offers nothing. links_complete false means some step links are unknown, so depends_on and the review assets may be incomplete; tell the user before an approval. Review assets and candidates are asset IDs only; no preview is downloaded.\n"
+            "A remote job is retrieved once more, or the read already in flight is awaited; a job no longer remote returns without a request and with no steps. An automatically polled job stays polled and a paused or restarted job stays paused. Requires Online Access for a remote job; unknown and non-workflow jobs are rejected. Each call is one more status read, plus one read of the workflow's definition for its step links the first time a step is seen waiting,; follow a job with job_status or wait_for_job and call this only to review steps before a decision. Show each step, its review assets or items and the approved price to the user before decide_workflow_step. A selection blocked as loop (it feeds a ForEach loop, a nested workflow or an unlisted node type, which the approved price may not cover), unverified (the step links could not be read and the workflow contains such a node) or unsupported offers only reject; unidentified offers nothing. links_complete false means some step links are unknown, so depends_on and the review assets may be incomplete; tell the user before an approval. No preview is downloaded: review assets and candidates are asset IDs.\n"
             "Platform equivalent: job_get, reading the workflow flow through the shared SDK jobs.retrieve and its step links through workflows.retrieve."
         ),
         _schema(
-            {"context_id": {"type": "string"}, "request_id": {"type": "string"}},
+            {
+                "context_id": {
+                    "type": "string",
+                    "description": "Current context_id from list_local_jobs.",
+                },
+                "request_id": {
+                    "type": "string",
+                    "description": "The saved workflow job's request_id.",
+                },
+            },
             ["context_id", "request_id"],
         ),
         workflow_job_steps,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": True,
+        },
+        title="List Workflow Job Steps",
     ),
     ToolSpec(
         "decide_workflow_step",
         (
             "Send one decision the user explicitly chose for a waiting workflow step: approve, select items or reject.\n"
-            "Args:\n"
-            "  - context_id: required string, current context from list_local_jobs or workflow_job_steps.\n"
-            "  - request_id: required string, the saved workflow job's request_id.\n"
-            "  - expected_revision: required nonnegative integer, the revision returned by workflow_job_steps.\n"
-            "  - node_id: required string, the step's node_id.\n"
-            "  - review_id: required string, the step's review_id; a changed step needs review again.\n"
-            "  - action: required string listed in the step's actions: approve or reject for user-approval, select or reject for user-selection.\n"
-            "  - selected_indices: integer array, select only: unique zero-based indices into the step's items, from min to max of them, sent in the given order.\n"
             "Returns: outcome (applied, refused, uncertain or not_sent) and note, plus the workflow_job_steps fields read after the decision.\n"
             'Example: {"context_id": "from-list", "request_id": "from-list", "expected_revision": 3, "node_id": "from-steps", "review_id": "from-steps", "action": "select", "selected_indices": [2, 0]}.\n'
             "Call only after showing the step, its review assets or items and the job's approved price to the user and receiving their explicit choice; never decide automatically, by default or on the user's behalf. Approving or selecting lets the job run its remaining steps, which spend credits; the charge after a decision is not live-verified against the approved price. Rejecting stops the workflow and is the only way to stop one; completed steps stay charged, even inside a ForEach iteration, so trust the refreshed state. The job is retrieved first and the step must be unchanged; one request follows and is never retried. Never repeat an uncertain decision until the step is shown waiting again; refused and not_sent decisions need a fresh review. Invalid picks, a blocked action, a changed step or revision, a stale context, a command in flight and disabled Online Access are refused before any request.\n"
@@ -2869,29 +3048,52 @@ SPECS = (
         ),
         _schema(
             {
-                "context_id": {"type": "string"},
-                "request_id": {"type": "string"},
-                "expected_revision": {"type": "integer", "minimum": 0},
-                "node_id": {"type": "string"},
-                "review_id": {"type": "string"},
-                "action": {"type": "string", "enum": ["approve", "select", "reject"]},
+                "context_id": {
+                    "type": "string",
+                    "description": "Current context_id from list_local_jobs or workflow_job_steps.",
+                },
+                "request_id": {
+                    "type": "string",
+                    "description": "The saved workflow job's request_id.",
+                },
+                "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The revision workflow_job_steps returned.",
+                },
+                "node_id": {"type": "string", "description": "The step's node_id."},
+                "review_id": {
+                    "type": "string",
+                    "description": "The step's review_id; a changed step needs review again.",
+                },
+                "action": {
+                    "type": "string",
+                    "enum": ["approve", "select", "reject"],
+                    "description": "One of the step's actions: approve or reject for user-approval, select or reject for user-selection.",
+                },
                 "selected_indices": {
                     "type": "array",
                     "items": {"type": "integer", "minimum": 0},
                     "uniqueItems": True,
                     "maxItems": 50,
+                    "description": "For select only: unique zero-based indices into the step's items, between its min and max count, sent in the given order.",
                 },
             },
             ["context_id", "request_id", "expected_revision", "node_id", "review_id", "action"],
         ),
         decide_workflow_step,
-        {"destructiveHint": True},
+        {
+            "readOnlyHint": False,
+            "destructiveHint": True,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
+        title="Decide a Workflow Step",
     ),
     ToolSpec(
         "prepare_film_composition",
         (
             "Inspect saved Film media and prepare a final or previs composition without spending.\n"
-            "Args: context_id and production_id are required from film_recipe inspection; mode is final (default) or previs, score_task_id defaults to score.\n"
             "Returns: review_id and PREPARING phase; poll film_composition_review until READY.\n"
             'Example: {"context_id": "current-context", "production_id": "saved-production", "mode": "final"}.\n'
             "Film is experimental. Requires retained upload files or downloaded results and installed ffprobe. Uses the existing selected connection and recipe; no upload, download, scene mutation or generation. Reviews are session-local. A final recipe that omits audio_tracks plays score_task_id as its looping score, so that task must be declared; audio_tracks: [] means no score. An error names a missing or mismatched source task.\n"
@@ -2899,20 +3101,39 @@ SPECS = (
         ),
         _schema(
             {
-                "context_id": {"type": "string"},
-                "production_id": {"type": "string"},
-                "mode": {"type": "string", "enum": ["final", "previs"]},
-                "score_task_id": {"type": "string"},
+                "context_id": {
+                    "type": "string",
+                    "description": "context_id from film_recipe inspection.",
+                },
+                "production_id": {
+                    "type": "string",
+                    "description": "production_id from film_recipe inspection.",
+                },
+                "mode": {
+                    "type": "string",
+                    "enum": ["final", "previs"],
+                    "description": "final (default) or previs.",
+                },
+                "score_task_id": {
+                    "type": "string",
+                    "description": "The score task's ID (default score).",
+                },
             },
             ["context_id", "production_id"],
         ),
         prepare_film_composition,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        title="Prepare a Film Composition",
     ),
     ToolSpec(
         "film_composition_review",
         (
             "Inspect, cancel or discard a session-local Film composition review.\n"
-            "Args: review_id is required; action is status (default), cancel or discard.\n"
             "Returns: phase, original scene/production/master, frames/fps, sources/layers, parameters, exact price, saved request_id and sanitized error when available.\n"
             'Example: {"review_id": "current-composition", "action": "status"}.\n'
             "Film is experimental. Cancel stops local inspection or discards a pending price after it finishes. Discard releases only the review after active work ends; media and saved jobs remain. Neither action cancels or repeats a generation. After restart inspect film_recipe and saved jobs.\n"
@@ -2920,48 +3141,89 @@ SPECS = (
         ),
         _schema(
             {
-                "review_id": {"type": "string"},
-                "action": {"type": "string", "enum": ["status", "cancel", "discard"]},
+                "review_id": {
+                    "type": "string",
+                    "description": "review_id from prepare_film_composition.",
+                },
+                "action": {
+                    "type": "string",
+                    "enum": ["status", "cancel", "discard"],
+                    "description": "status (default), cancel or discard.",
+                },
             },
             ["review_id"],
         ),
         film_composition_review,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        title="Film Composition Review",
     ),
     ToolSpec(
         "estimate_film_composition",
         (
             "Request the exact server price for one READY verified Film composition.\n"
-            "Args: review_id is required from prepare_film_composition.\n"
             "Returns: QUOTED review with exact cu_cost_exact, model parameters and original master identity.\n"
             'Example: {"review_id": "ready-composition"}.\n'
             "Film is experimental. Rechecks saved sources, original recipe, scene and connection. No generation. Review the returned payload and obtain explicit spending approval before generate_film_composition.\n"
             "Platform equivalent: estimate_cost for model_scenario-compose-video."
         ),
-        _schema({"review_id": {"type": "string"}}, ["review_id"]),
+        _schema(
+            {
+                "review_id": {
+                    "type": "string",
+                    "description": "review_id from prepare_film_composition.",
+                }
+            },
+            ["review_id"],
+        ),
         estimate_film_composition,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
+        title="Estimate a Film Composition",
     ),
     ToolSpec(
         "generate_film_composition",
         (
             "Approve one exact Film composition price and save its master identity before a single submission.\n"
-            "Args: review_id and approved_cost are required strings; approve cu_cost_exact verbatim.\n"
             "Returns: SUBMITTED review with request_id for job_status and saved-job recovery.\n"
             'Example: {"review_id": "quoted-composition", "approved_cost": "0.10000000000000001"}.\n'
             "Film is experimental. Requires explicit approval of the reviewed payload and exact cost. Consumes approval before preparation. On an error or lost response inspect film_recipe and saved jobs; never repeat uncertain submission. Downloads remain saved for separate application; no recipe or scene edit.\n"
             "Platform equivalent: generate with model_scenario-compose-video through the shared model runtime."
         ),
         _schema(
-            {"review_id": {"type": "string"}, "approved_cost": {"type": "string"}},
+            {
+                "review_id": {
+                    "type": "string",
+                    "description": "review_id from prepare_film_composition.",
+                },
+                "approved_cost": {
+                    "type": "string",
+                    "description": "The exact cu_cost_exact string the user explicitly approved, unchanged.",
+                },
+            },
             ["review_id", "approved_cost"],
         ),
         generate_film_composition,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
+        title="Generate a Film Composition",
     ),
     ToolSpec(
         "prepare_film_review",
         (
             "Copy and measure saved Film media for a final or previs review scene without building or spending.\n"
-            "Args: context_id and production_id are required from film_recipe inspection; mode is final (default) or previs, score_task_id defaults to score, include_master defaults to false.\n"
             "Returns: review_id and PREPARING phase with the recipe scene, mode and frame timing; poll film_review_status until READY.\n"
             'Example: {"context_id": "current-context", "production_id": "saved-production", "mode": "final"}.\n'
             "Film is experimental. Copies up to 2 GiB of downloaded results and retained upload files into private extension storage and measures them with installed ffprobe; video and Film frame rates must match. include_master adds the recipe's saved master as a muted alternate. Shares the single local media slot with capture and composition inspection. No download, upload, generation, claim or scene change; build_film_review requires separate approval. Keep the recipe scene selected and unchanged until building: object selection or edits, Undo or Redo, building another review for the scene, or leaving it and selecting it again invalidate the review. Reviews are session-local. A final recipe that omits audio_tracks plays score_task_id as its looping score, so that task must be declared; audio_tracks: [] means no score. An error names a missing or mismatched source task.\n"
@@ -2969,21 +3231,43 @@ SPECS = (
         ),
         _schema(
             {
-                "context_id": {"type": "string"},
-                "production_id": {"type": "string"},
-                "mode": {"type": "string", "enum": ["final", "previs"]},
-                "score_task_id": {"type": "string"},
-                "include_master": {"type": "boolean"},
+                "context_id": {
+                    "type": "string",
+                    "description": "context_id from film_recipe inspection.",
+                },
+                "production_id": {
+                    "type": "string",
+                    "description": "production_id from film_recipe inspection.",
+                },
+                "mode": {
+                    "type": "string",
+                    "enum": ["final", "previs"],
+                    "description": "final (default) or previs.",
+                },
+                "score_task_id": {
+                    "type": "string",
+                    "description": "The score task's ID (default score).",
+                },
+                "include_master": {
+                    "type": "boolean",
+                    "description": "Also include the master (default false).",
+                },
             },
             ["context_id", "production_id"],
         ),
         prepare_film_review,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        title="Prepare a Film Review",
     ),
     ToolSpec(
         "film_review_status",
         (
             "Inspect, cancel or discard a session-local Film review, or retry only its known saved receipt.\n"
-            "Args: review_id is required; action is status (default), cancel, discard, retry_receipt or dismiss_uncertain. Dismissal requires inspected=true.\n"
             "Returns: review_id, production_id, mode, phase, recipe scene, review_scene, frames/fps, shots, sources, bytes, audio_segments, master, error, receipt_retry_available and inspection_required.\n"
             'Example: {"review_id": "current-review", "action": "status"}.\n'
             "Film is experimental. Status advances local preparation but never builds. Cancel stops preparation; discard deletes only an unbuilt review's private copies. Recipe, frame or scene changes, including object selection or edits, Undo or Redo, building another review for the scene, and leaving the recipe scene and selecting it again, invalidate an unbuilt review and delete its copies. Receipt retry never copies media or rebuilds. Dismissal retires an inspected uncertain review only when no known receipt remains; it never clears a saved claim. Built scenes, saved jobs and source media are never changed. Handles expire with the session.\n"
@@ -2991,49 +3275,79 @@ SPECS = (
         ),
         _schema(
             {
-                "review_id": {"type": "string"},
+                "review_id": {
+                    "type": "string",
+                    "description": "review_id from prepare_film_review.",
+                },
                 "action": {
                     "type": "string",
                     "enum": ["status", "cancel", "discard", "retry_receipt", "dismiss_uncertain"],
+                    "description": "status (default), cancel, discard, retry_receipt or dismiss_uncertain.",
                 },
-                "inspected": {"type": "boolean"},
+                "inspected": {
+                    "type": "boolean",
+                    "description": "Must be true to dismiss_uncertain.",
+                },
             },
             ["review_id"],
         ),
         film_review_status,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        title="Film Review Status",
     ),
     ToolSpec(
         "build_film_review",
         (
             "Approve one READY Film review and build a new review scene from its private copies.\n"
-            "Args: review_id is the required string from prepare_film_review.\n"
             "Returns: the review status with BUILT, ERROR or UNCERTAIN phase and the new review_scene.\n"
             'Example: {"review_id": "ready-review"}.\n'
             "Film is experimental. Requires explicit build approval of the returned timing, sources and size. Needs a Blender window in Object Mode. Rechecks the recipe, scene and sources, consumes the review and saves application claims for generated sources before native decoding. Keeps the working scene selected. No generation, download, upload or native operator Undo entry. Never repeat an uncertain build; use retry_receipt when offered.\n"
             "Platform equivalent: none; local Blender review assembly."
         ),
-        _schema({"review_id": {"type": "string"}}, ["review_id"]),
+        _schema(
+            {"review_id": {"type": "string", "description": "review_id from prepare_film_review."}},
+            ["review_id"],
+        ),
         build_film_review,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        title="Build a Film Review Scene",
     ),
     ToolSpec(
         "film_export_sources",
         (
             "Inspect the built Film review scenes of the current recipe that can be exported as video.\n"
-            "Args: production_id is the required string from film_recipe.\n"
             "Returns: context_id, production_id, recipe scene, default_directory (the Output Folder's Film subfolder), encoder_available, verification (ffprobe or blender) and sources with source_id, scene, kind (final/previs), frames/fps, width/height, strips, media, audible, blocked_reason and default_name.\n"
             'Example: {"production_id": "saved-production"}.\n'
             "Film is experimental. Lists only local review scenes built for this production and unchanged recipe; timeline, foreign and library scenes are excluded. Fresh inspection replaces unprepared source handles. No rendering, file write, upload or generation.\n"
             "Platform equivalent: none; local Film export inspection."
         ),
-        _schema({"production_id": {"type": "string"}}, ["production_id"]),
+        _schema(
+            {"production_id": {"type": "string", "description": "production_id from film_recipe."}},
+            ["production_id"],
+        ),
         film_export_sources,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+        title="List Film Export Sources",
     ),
     ToolSpec(
         "prepare_film_export",
         (
             "Bind one built Film review scene and a new MP4 destination for a separate render approval.\n"
-            "Args: context_id, production_id, source_id and destination_path are required; destination_path is an absolute new .mp4 path inside the Output Folder; width/height default to the scene's even output size, and both are required when that size is outside 64 to 4096; include_audio defaults to whether a sound strip is audible.\n"
             "Returns: review_id, READY phase, the exact resolved destination, source scene, frames/fps, duration, width/height, audio and media count.\n"
             'Example: {"context_id": "current-context", "production_id": "saved-production", "source_id": "current-source", "destination_path": "<default_directory>/Cut - Final Review.mp4"}.\n'
             "Film is experimental. Agents may write only inside the configured Output Folder, after resolving links; only its default Film subfolder is created when missing. The file must not exist and is never overwritten. Nothing renders yet: show the returned destination and settings and obtain explicit approval before render_film_export. Keep the recipe scene selected and both scenes unchanged until rendering: frame changes, object selection or edits, Undo or Redo, or leaving and selecting a scene again invalidate it. Exports are session-local.\n"
@@ -3041,39 +3355,85 @@ SPECS = (
         ),
         _schema(
             {
-                "context_id": {"type": "string"},
-                "production_id": {"type": "string"},
-                "source_id": {"type": "string"},
-                "destination_path": {"type": "string"},
-                "width": {"type": "integer", "minimum": 64, "maximum": 4096},
-                "height": {"type": "integer", "minimum": 64, "maximum": 4096},
-                "include_audio": {"type": "boolean"},
+                "context_id": {
+                    "type": "string",
+                    "description": "context_id from film_recipe inspection.",
+                },
+                "production_id": {
+                    "type": "string",
+                    "description": "production_id from film_recipe.",
+                },
+                "source_id": {
+                    "type": "string",
+                    "description": "source_id from film_export_sources.",
+                },
+                "destination_path": {
+                    "type": "string",
+                    "description": "An absolute new .mp4 path inside the Output Folder.",
+                },
+                "width": {
+                    "type": "integer",
+                    "minimum": 64,
+                    "maximum": 4096,
+                    "description": "Output width; defaults to the scene's even output size, and with height required when that size is outside 64 to 4096.",
+                },
+                "height": {
+                    "type": "integer",
+                    "minimum": 64,
+                    "maximum": 4096,
+                    "description": "Output height; defaults to the scene's even output size, and with width required when that size is outside 64 to 4096.",
+                },
+                "include_audio": {
+                    "type": "boolean",
+                    "description": "Include audio; defaults to whether a sound strip is audible.",
+                },
             },
             ["context_id", "production_id", "source_id", "destination_path"],
         ),
         prepare_film_export,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        title="Prepare a Film Export",
     ),
     ToolSpec(
         "render_film_export",
         (
             "Approve one READY Film export and render it to its destination in an offline Blender process.\n"
-            "Args: review_id and approved_destination are required strings; approve the destination returned by prepare_film_export verbatim.\n"
             "Returns: export status with EXPORTING phase and progress; poll film_export_review until EXPORTED, PUBLISH_FAILED, ERROR or CANCELLED.\n"
             'Example: {"review_id": "ready-export", "approved_destination": "<default_directory>/Cut - Final Review.mp4"}.\n'
             "Film is experimental. Requires explicit approval of the exact destination and settings, a destination still inside the Output Folder, Object Mode and the unchanged recipe scene selected. Consumes the approval even when it cannot start. Snapshots the review scene privately, encodes H.264/AAC MP4 with Blender's FFmpeg, verifies it with installed ffprobe or Blender's decoder, then saves it without overwriting; the working file and scenes stay unchanged. One export runs at a time; later scene edits do not stop it. No upload, generation or spending.\n"
             "Platform equivalent: none; local offline video export."
         ),
         _schema(
-            {"review_id": {"type": "string"}, "approved_destination": {"type": "string"}},
+            {
+                "review_id": {
+                    "type": "string",
+                    "description": "review_id from prepare_film_export.",
+                },
+                "approved_destination": {
+                    "type": "string",
+                    "description": "Approve the destination returned by prepare_film_export verbatim.",
+                },
+            },
             ["review_id", "approved_destination"],
         ),
         render_film_export,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        title="Render a Film Export",
     ),
     ToolSpec(
         "film_export_review",
         (
             "Inspect, cancel or discard a session-local Film export, or save its verified video to another new file after saving failed.\n"
-            "Args: review_id is required; action is status (default), cancel, discard, prepare_republish (requires destination_path inside the Output Folder) or republish (requires approved_destination equal to the returned pending_destination, inside the Output Folder).\n"
             "Returns: review_id, phase, scenes, frames/fps, duration, width/height, audio, destination, pending_destination, progress stage/done/total and percent, published, sha256, size, verification, republish_available, private directory and error.\n"
             'Example: {"review_id": "current-export", "action": "status"}.\n'
             "Film is experimental. Status advances local work but never starts a render. Cancel stops the export and leaves the destination absent. Discard deletes only the private snapshot, staged video and logs; an exported file stays. Republish copies the verified video only after a failed save and never renders again; it needs its own destination approval. Handles and private files end with the session.\n"
@@ -3081,37 +3441,61 @@ SPECS = (
         ),
         _schema(
             {
-                "review_id": {"type": "string"},
+                "review_id": {
+                    "type": "string",
+                    "description": "review_id from prepare_film_export.",
+                },
                 "action": {
                     "type": "string",
                     "enum": ["status", "cancel", "discard", "prepare_republish", "republish"],
+                    "description": "status (default), cancel, discard, prepare_republish (needs destination_path) or republish (needs approved_destination).",
                 },
-                "destination_path": {"type": "string"},
-                "approved_destination": {"type": "string"},
+                "destination_path": {
+                    "type": "string",
+                    "description": "For prepare_republish: an absolute new path inside the Output Folder.",
+                },
+                "approved_destination": {
+                    "type": "string",
+                    "description": "For republish: must equal the returned pending_destination, inside the Output Folder.",
+                },
             },
             ["review_id"],
         ),
         film_export_review,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        title="Film Export Review",
     ),
     ToolSpec(
         "film_case_study_sources",
         (
             "Inspect the built Film review scenes and director timelines of the current recipe that can form a portable case-study bundle.\n"
-            "Args: production_id is the required string from film_recipe.\n"
             "Returns: context_id, production_id, recipe scene, default_directory (the Output Folder's Film subfolder), default_name, sources with source_id, scene, kind (final/previs), frames/fps, width/height, strips, media and blocked_reason, and timelines with timeline_id, scene, shots and blocked_reason.\n"
             'Example: {"production_id": "saved-production"}.\n'
             "Film is experimental. Lists only local review scenes and editable timelines built for this production and unchanged recipe; a timeline must still hold the current shot scenes in recipe order. Fresh inspection replaces unprepared source handles. No file write, upload or generation.\n"
             "Platform equivalent: none; local Film case-study inspection."
         ),
-        _schema({"production_id": {"type": "string"}}, ["production_id"]),
+        _schema(
+            {"production_id": {"type": "string", "description": "production_id from film_recipe."}},
+            ["production_id"],
+        ),
         film_case_study_sources,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+        title="List Film Case Study Sources",
     ),
     ToolSpec(
         "prepare_film_case_study",
         (
             "Bind one built Film review scene, an optional director timeline and a new ZIP destination for a separate build approval.\n"
-            "Args: context_id, production_id, source_id and destination_path are required; destination_path is an absolute new .zip path inside the Output Folder; timeline_id adds that timeline with its shot scenes.\n"
             "Returns: review_id, READY phase, the exact resolved destination, review and timeline scenes, shot, scene and media counts, media_bytes, approved_tasks, priced_tasks and quoted_cost_total for the ledger.\n"
             'Example: {"context_id": "current-context", "production_id": "saved-production", "source_id": "current-source", "timeline_id": "current-timeline", "destination_path": "<default_directory>/Cut - Case Study.zip"}.\n'
             "Film is experimental. Agents may write only inside the configured Output Folder, after resolving links; only its default Film subfolder is created when missing. The file must not exist and is never overwritten. Nothing is written yet: show the returned destination and contents and obtain explicit approval before export_film_case_study. Keep the recipe scene selected and the chosen scenes unchanged until building: frame changes, object selection or edits, Undo or Redo, or leaving and selecting a scene again invalidate it. Case studies are session-local.\n"
@@ -3119,37 +3503,73 @@ SPECS = (
         ),
         _schema(
             {
-                "context_id": {"type": "string"},
-                "production_id": {"type": "string"},
-                "source_id": {"type": "string"},
-                "timeline_id": {"type": "string"},
-                "destination_path": {"type": "string"},
+                "context_id": {
+                    "type": "string",
+                    "description": "context_id from film_recipe inspection.",
+                },
+                "production_id": {
+                    "type": "string",
+                    "description": "production_id from film_recipe.",
+                },
+                "source_id": {
+                    "type": "string",
+                    "description": "source_id from film_case_study_sources.",
+                },
+                "timeline_id": {
+                    "type": "string",
+                    "description": "Adds this timeline with its shot scenes.",
+                },
+                "destination_path": {
+                    "type": "string",
+                    "description": "An absolute new .zip path inside the Output Folder.",
+                },
             },
             ["context_id", "production_id", "source_id", "destination_path"],
         ),
         prepare_film_case_study,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        title="Prepare a Film Case Study",
     ),
     ToolSpec(
         "export_film_case_study",
         (
             "Approve one READY Film case study and build its portable ZIP bundle in offline Blender processes.\n"
-            "Args: review_id and approved_destination are required strings; approve the destination returned by prepare_film_case_study verbatim.\n"
             "Returns: case-study status with EXPORTING phase and progress; poll film_case_study_review until EXPORTED, PUBLISH_FAILED, ERROR or CANCELLED.\n"
             'Example: {"review_id": "ready-case-study", "approved_destination": "<default_directory>/Cut - Case Study.zip"}.\n'
             "Film is experimental. Requires explicit approval of the exact destination and contents, a destination still inside the Output Folder, Object Mode and the unchanged recipe scene selected. Consumes the approval even when it cannot start, including when the scene, media or ledger counts, media bytes or quoted total shown by prepare_film_case_study changed. Snapshots the chosen scenes privately; an offline child points media at the bundle's Media folder and removes Scenario identifiers and the extension's saved settings, a second child verifies the library, then the archive with the sanitized recipe, production ledger, manifest and opening guide is saved without overwriting. The working file and scenes stay unchanged. The ledger keeps quoted costs but no credentials, URLs, service identifiers or local paths. One export runs at a time; later scene edits do not stop it. No upload, generation or spending.\n"
             "Platform equivalent: none; local portable case-study export."
         ),
         _schema(
-            {"review_id": {"type": "string"}, "approved_destination": {"type": "string"}},
+            {
+                "review_id": {
+                    "type": "string",
+                    "description": "review_id from prepare_film_case_study.",
+                },
+                "approved_destination": {
+                    "type": "string",
+                    "description": "Approve the destination returned by prepare_film_case_study verbatim.",
+                },
+            },
             ["review_id", "approved_destination"],
         ),
         export_film_case_study,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        title="Export a Film Case Study",
     ),
     ToolSpec(
         "film_case_study_review",
         (
             "Inspect, cancel or discard a session-local Film case study, or save its verified archive to another new file after saving failed.\n"
-            "Args: review_id is required; action is status (default), cancel, discard, prepare_republish (requires destination_path inside the Output Folder) or republish (requires approved_destination equal to the returned pending_destination, inside the Output Folder).\n"
             "Returns: review_id, phase, review and timeline scenes, scene, shot and media counts, ledger counts and quoted_cost_total, destination, pending_destination, progress stage/done/total and percent, published, sha256, size, republish_available, private directory and error.\n"
             'Example: {"review_id": "current-case-study", "action": "status"}.\n'
             "Film is experimental. Status advances local work but never starts a build. Cancel stops the build and leaves the destination absent. Discard deletes only the private snapshot, staged archive and logs; a saved archive stays. Republish copies the verified archive only after a failed save and never builds again; it needs its own destination approval. Handles and private files end with the session.\n"
@@ -3157,40 +3577,67 @@ SPECS = (
         ),
         _schema(
             {
-                "review_id": {"type": "string"},
+                "review_id": {
+                    "type": "string",
+                    "description": "review_id from prepare_film_case_study.",
+                },
                 "action": {
                     "type": "string",
                     "enum": ["status", "cancel", "discard", "prepare_republish", "republish"],
+                    "description": "status (default), cancel, discard, prepare_republish (needs destination_path) or republish (needs approved_destination).",
                 },
-                "destination_path": {"type": "string"},
-                "approved_destination": {"type": "string"},
+                "destination_path": {
+                    "type": "string",
+                    "description": "For prepare_republish: an absolute new path inside the Output Folder.",
+                },
+                "approved_destination": {
+                    "type": "string",
+                    "description": "For republish: must equal the returned pending_destination, inside the Output Folder.",
+                },
             },
             ["review_id"],
         ),
         film_case_study_review,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        title="Film Case Study Review",
     ),
     ToolSpec(
         "film_capture_sources",
         (
             "Inspect matching local scenes for one Film shot before capture.\n"
-            "Args: production_id and shot_id are required strings from film_recipe.\n"
             "Returns: context_id, source_id/scene choices, editorial frames/fps and generated source timing.\n"
             'Example: {"production_id": "saved-production", "shot_id": "shot"}.\n'
             "Film is experimental. Fresh inspection replaces unprepared source handles; prepared reviews keep their identities. No rendering or upload.\n"
             "Platform equivalent: none; local Film capture inspection."
         ),
         _schema(
-            {"production_id": {"type": "string"}, "shot_id": {"type": "string"}},
+            {
+                "production_id": {
+                    "type": "string",
+                    "description": "production_id from film_recipe.",
+                },
+                "shot_id": {"type": "string", "description": "shot_id from film_recipe."},
+            },
             ["production_id", "shot_id"],
         ),
         film_capture_sources,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+        title="List Film Capture Sources",
     ),
     ToolSpec(
         "prepare_film_capture",
         (
             "Prepare a local shot capture for separate render approval.\n"
-            "Args: context_id, production_id, shot_id and source_id are required; kind is VIDEO (default) or STILL, width/height default 1280/720, color_type is MATERIAL (default), TEXTURE or OBJECT.\n"
             "Returns: review_id, READY phase, exact source, dimensions, frames and fps.\n"
             'Example: {"context_id": "current-context", "production_id": "saved-production", "shot_id": "shot", "source_id": "current-source", "kind": "STILL"}.\n'
             "Film is experimental. No scene snapshot, render, upload or generation yet. VIDEO requires installed ffmpeg/ffprobe and uses the editorial range without padding; STILL uses its first frame. Ask for approval of the displayed settings before render_film_capture.\n"
@@ -3198,37 +3645,84 @@ SPECS = (
         ),
         _schema(
             {
-                "context_id": {"type": "string"},
-                "production_id": {"type": "string"},
-                "shot_id": {"type": "string"},
-                "source_id": {"type": "string"},
-                "kind": {"type": "string", "enum": ["STILL", "VIDEO"]},
-                "width": {"type": "integer", "minimum": 64, "maximum": 4096},
-                "height": {"type": "integer", "minimum": 64, "maximum": 4096},
-                "color_type": {"type": "string", "enum": ["MATERIAL", "TEXTURE", "OBJECT"]},
+                "context_id": {
+                    "type": "string",
+                    "description": "context_id from film_recipe inspection.",
+                },
+                "production_id": {
+                    "type": "string",
+                    "description": "production_id from film_recipe.",
+                },
+                "shot_id": {"type": "string", "description": "shot_id from film_recipe."},
+                "source_id": {
+                    "type": "string",
+                    "description": "source_id from film_capture_sources.",
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": ["STILL", "VIDEO"],
+                    "description": "VIDEO (default) or STILL.",
+                },
+                "width": {
+                    "type": "integer",
+                    "minimum": 64,
+                    "maximum": 4096,
+                    "description": "Width in pixels (default 1280).",
+                },
+                "height": {
+                    "type": "integer",
+                    "minimum": 64,
+                    "maximum": 4096,
+                    "description": "Height in pixels (default 720).",
+                },
+                "color_type": {
+                    "type": "string",
+                    "enum": ["MATERIAL", "TEXTURE", "OBJECT"],
+                    "description": "MATERIAL (default), TEXTURE or OBJECT.",
+                },
             },
             ["context_id", "production_id", "shot_id", "source_id"],
         ),
         prepare_film_capture,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        title="Prepare a Film Capture",
     ),
     ToolSpec(
         "render_film_capture",
         (
             "Approve a READY Film capture and start one local render on the shared workers.\n"
-            "Args: review_id is required from prepare_film_capture.\n"
             "Returns: capture phase; poll film_capture_review without starting another render.\n"
             'Example: {"review_id": "approved-capture"}.\n'
             "Film is experimental. Requires explicit approval of the source and settings. The snapshot/render is local, preserves the working file and sends no bytes to Scenario. Changed scenes or credentials invalidate approval.\n"
             "Platform equivalent: none; local offline capture."
         ),
-        _schema({"review_id": {"type": "string"}}, ["review_id"]),
+        _schema(
+            {
+                "review_id": {
+                    "type": "string",
+                    "description": "review_id from prepare_film_capture.",
+                }
+            },
+            ["review_id"],
+        ),
         render_film_capture,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        title="Render a Film Capture",
     ),
     ToolSpec(
         "film_capture_review",
         (
             "Inspect, cancel or discard an owner-local Film capture.\n"
-            "Args: review_id is required; action is status (default), cancel or discard.\n"
             "Returns: phase, dimensions/timing, private output path/hash, error and any upload reference_id/request_id.\n"
             'Example: {"review_id": "current-capture", "action": "status"}.\n'
             "Film is experimental. Cancel stops only the local render. Explicit discard deletes its private snapshot/media/logs after active work ends, preserving saved uploads. Captures are session-local and cleaned on session shutdown; no render replays after restart. No upload or generation.\n"
@@ -3236,45 +3730,75 @@ SPECS = (
         ),
         _schema(
             {
-                "review_id": {"type": "string"},
-                "action": {"type": "string", "enum": ["status", "cancel", "discard"]},
+                "review_id": {
+                    "type": "string",
+                    "description": "review_id from prepare_film_capture.",
+                },
+                "action": {
+                    "type": "string",
+                    "enum": ["status", "cancel", "discard"],
+                    "description": "status (default), cancel or discard.",
+                },
             },
             ["review_id"],
         ),
         film_capture_review,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        title="Film Capture Review",
     ),
     ToolSpec(
         "upload_film_capture",
         (
             "Upload the reviewed bytes of one completed Film capture through the shared upload runtime.\n"
-            "Args: review_id is required for a CAPTURED result.\n"
             "Returns: reference_id for reference_upload_status and the original capture metadata.\n"
             'Example: {"review_id": "approved-capture"}.\n'
             "Film is experimental. Requires separate user approval of the captured output and selected connection. Staging verifies its exact content hash before any service request. Never restart an uncertain upload; inspect saved progress. Associate the imported upload with a recipe task separately using bind_film_upload. Does not generate or approve spending.\n"
             "Platform equivalent: shared uploads create/complete, followed by explicit local Film association."
         ),
-        _schema({"review_id": {"type": "string"}}, ["review_id"]),
+        _schema(
+            {"review_id": {"type": "string", "description": "review_id of a CAPTURED result."}},
+            ["review_id"],
+        ),
         upload_film_capture,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
+        title="Upload a Film Capture",
     ),
     ToolSpec(
         "film_timeline_sources",
         (
             "Inspect matching local scenes for every shot in the current Film recipe.\n"
-            "Args: production_id is required from film_recipe.\n"
             "Returns: context_id, production_id, fps, total_frames and shots with source_id/scene choices.\n"
             'Example: {"production_id": "saved-production"}.\n'
             "Film is experimental. Choices are owner-issued live references, not scene names. Fresh inspection replaces previous choices but keeps prepared reviews. Existing scene markers identify recipe compatibility, not generation provenance; the user explicitly selects local scenes. No service call or scene mutation.\n"
             "Platform equivalent: none; local editable timeline planning."
         ),
-        _schema({"production_id": {"type": "string"}}, ["production_id"]),
+        _schema(
+            {"production_id": {"type": "string", "description": "production_id from film_recipe."}},
+            ["production_id"],
+        ),
         film_timeline_sources,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+        title="List Film Timeline Sources",
     ),
     ToolSpec(
         "prepare_film_timeline",
         (
             "Prepare explicit completed shot choices for separate timeline build approval.\n"
-            "Args: context_id and production_id from film_timeline_sources; selections maps every shot ID to one returned source_id.\n"
             "Returns: review_id, phase, scene, shot_count, fps, total_frames and error.\n"
             'Example: {"context_id": "current", "production_id": "saved-production", "selections": {"shot-one": "returned-source"}}.\n'
             "Film is experimental. Captures current recipe/destination and unchanged local scenes. No generation, download, render or scene build; build_film_timeline requires separate approval.\n"
@@ -3282,19 +3806,35 @@ SPECS = (
         ),
         _schema(
             {
-                "context_id": {"type": "string"},
-                "production_id": {"type": "string"},
-                "selections": {"type": "object", "additionalProperties": {"type": "string"}},
+                "context_id": {
+                    "type": "string",
+                    "description": "context_id from film_timeline_sources.",
+                },
+                "production_id": {
+                    "type": "string",
+                    "description": "production_id from film_timeline_sources.",
+                },
+                "selections": {
+                    "type": "object",
+                    "additionalProperties": {"type": "string"},
+                    "description": "Maps every shot ID to one source_id film_timeline_sources returned.",
+                },
             },
             ["context_id", "production_id", "selections"],
         ),
         prepare_film_timeline,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        title="Prepare a Film Timeline",
     ),
     ToolSpec(
         "film_timeline_review",
         (
             "Inspect or discard an owner-local Film timeline review.\n"
-            "Args: review_id is required; action is status (default) or discard; inspected=true is required to dismiss uncertain partial cleanup.\n"
             "Returns: review_id, phase, scene, shot_count, fps, total_frames and error.\n"
             'Example: {"review_id": "returned-review", "action": "status"}.\n'
             "Film is experimental. Never builds, cleans Blender data or changes saved jobs. Handles expire when the session closes. Inspect uncertain local data before starting another review.\n"
@@ -3302,49 +3842,90 @@ SPECS = (
         ),
         _schema(
             {
-                "review_id": {"type": "string"},
-                "action": {"type": "string", "enum": ["status", "discard"]},
-                "inspected": {"type": "boolean"},
+                "review_id": {
+                    "type": "string",
+                    "description": "review_id from prepare_film_timeline.",
+                },
+                "action": {
+                    "type": "string",
+                    "enum": ["status", "discard"],
+                    "description": "status (default) or discard.",
+                },
+                "inspected": {
+                    "type": "boolean",
+                    "description": "Must be true to dismiss uncertain partial cleanup.",
+                },
             },
             ["review_id"],
         ),
         film_timeline_review,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        title="Film Timeline Review",
     ),
     ToolSpec(
         "build_film_timeline",
         (
             "Approve one READY Film timeline review and create a new editable scene-strip sequence.\n"
-            "Args: review_id is the required string from prepare_film_timeline.\n"
             "Returns: review_id, phase, scene, shot_count, fps, total_frames and error.\n"
             'Example: {"review_id": "returned-review"}.\n'
             "Film is experimental. Requires explicit build approval. Rechecks chosen scenes and consumes the review before mutation. Preserves the working scene and existing timelines. Strips reference live shot scenes; later edits affect the sequence. No generation, download, render, export, saved-job mutation or native operator Undo entry. Never repeat an uncertain build.\n"
             "Platform equivalent: none; local Blender timeline assembly."
         ),
-        _schema({"review_id": {"type": "string"}}, ["review_id"]),
+        _schema(
+            {
+                "review_id": {
+                    "type": "string",
+                    "description": "review_id from prepare_film_timeline.",
+                }
+            },
+            ["review_id"],
+        ),
         build_film_timeline,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        title="Build a Film Timeline",
     ),
     ToolSpec(
         "film_shot_sources",
         (
             "Inspect eligible downloaded hero models for one shot in the current Film recipe.\n"
-            "Args: production_id and shot_id are required strings from film_recipe.\n"
             "Returns: context_id, production_id, shot_id and heroes with request_id, revision and GLB asset choices.\n"
             'Example: {"production_id": "saved-production", "shot_id": "shot-one"}.\n'
             "Film is experimental. Reads the selected credential scope only. No verification, download, generation or scene build occurs.\n"
             "Platform equivalent: none; local saved Film model inspection."
         ),
         _schema(
-            {"production_id": {"type": "string"}, "shot_id": {"type": "string"}},
+            {
+                "production_id": {
+                    "type": "string",
+                    "description": "production_id from film_recipe.",
+                },
+                "shot_id": {"type": "string", "description": "shot_id from film_recipe."},
+            },
             ["production_id", "shot_id"],
         ),
         film_shot_sources,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+        title="List Film Shot Sources",
     ),
     ToolSpec(
         "prepare_film_shot",
         (
             "Verify explicit saved hero selections and prepare a shot for separate build approval.\n"
-            "Args: context_id, production_id and shot_id are required strings from film_shot_sources; selections is a required object mapping every hero_id to request_id, integer revision and asset_id. Use {} for a no-hero shot.\n"
             "Returns: review_id, shot_id, phase, hero_count, scene, error and recovery flags.\n"
             'Example: {"context_id": "current", "production_id": "saved-production", "shot_id": "shot-one", "selections": {"hero": {"request_id": "saved-job", "revision": 8, "asset_id": "saved-glb"}}}.\n'
             "Film is experimental. Captures the current recipe and scene; verifies local receipts on the shared workers without building, downloading or spending. Poll film_shot_review; a READY review still needs explicit build_film_shot approval.\n"
@@ -3352,9 +3933,15 @@ SPECS = (
         ),
         _schema(
             {
-                "context_id": {"type": "string"},
-                "production_id": {"type": "string"},
-                "shot_id": {"type": "string"},
+                "context_id": {
+                    "type": "string",
+                    "description": "context_id from film_shot_sources.",
+                },
+                "production_id": {
+                    "type": "string",
+                    "description": "production_id from film_shot_sources.",
+                },
+                "shot_id": {"type": "string", "description": "shot_id from film_shot_sources."},
                 "selections": {
                     "type": "object",
                     "additionalProperties": {
@@ -3367,17 +3954,24 @@ SPECS = (
                         "required": ["request_id", "revision", "asset_id"],
                         "additionalProperties": False,
                     },
+                    "description": "Maps every hero_id to its request_id, integer revision and asset_id; {} for a no-hero shot.",
                 },
             },
             ["context_id", "production_id", "shot_id", "selections"],
         ),
         prepare_film_shot,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        title="Prepare a Film Shot",
     ),
     ToolSpec(
         "film_shot_review",
         (
             "Inspect or discard a Film shot review, or retry only its known persistence receipts.\n"
-            "Args: review_id is required; action is status (default), discard, retry_receipts or dismiss_uncertain. Dismissal requires inspected=true.\n"
             "Returns: review_id, shot_id, phase, hero_count, scene, error, receipt_retry_available and inspection_required.\n"
             'Example: {"review_id": "returned-review", "action": "status"}.\n'
             "Film is experimental. Status advances pending local verification but never builds. Discard retires unapproved work. Receipt retry never calls the builder. After inspecting the scene and saved jobs, dismissal retires an uncertain review only if no known receipts remain; it never clears durable claims or repeats a build. Review handles do not survive a changed connection or restart.\n"
@@ -3385,35 +3979,54 @@ SPECS = (
         ),
         _schema(
             {
-                "review_id": {"type": "string"},
+                "review_id": {"type": "string", "description": "review_id from prepare_film_shot."},
                 "action": {
                     "type": "string",
                     "enum": ["status", "discard", "retry_receipts", "dismiss_uncertain"],
+                    "description": "status (default), discard, retry_receipts or dismiss_uncertain.",
                 },
-                "inspected": {"type": "boolean"},
+                "inspected": {
+                    "type": "boolean",
+                    "description": "Must be true to dismiss_uncertain.",
+                },
             },
             ["review_id"],
         ),
         film_shot_review,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        title="Film Shot Review",
     ),
     ToolSpec(
         "build_film_shot",
         (
             "Approve one READY Film review and build a new shot scene from its verified saved models.\n"
-            "Args: review_id is the required string from prepare_film_shot.\n"
             "Returns: review_id, shot_id, phase, hero_count, scene, error and recovery flags.\n"
             'Example: {"review_id": "returned-review"}.\n'
             "Film is experimental. Requires explicit scene-build approval. Rechecks the original recipe/destination, consumes the review and claims every source before mutation. Keeps the working scene selected. No generation or download occurs. Never repeat an uncertain build; use receipt-only recovery when offered.\n"
             "Platform equivalent: none; local Blender shot construction."
         ),
-        _schema({"review_id": {"type": "string"}}, ["review_id"]),
+        _schema(
+            {"review_id": {"type": "string", "description": "review_id from prepare_film_shot."}},
+            ["review_id"],
+        ),
         build_film_shot,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        title="Build a Film Shot",
     ),
     ToolSpec(
         "film_recipe",
         (
             "Inspect or load the current scene's Film recipe, or explicitly start a new production.\n"
-            "Args: action is inspect (default), load or new_production; recipe is a raw Film JSON object required for load.\n"
             "Returns: stable production_id, title, tasks, shots and warnings; inspection adds context_id and saved job/upload identities and states, including declared master jobs. A quoted task includes quote_id, model_id, parameters and cu_cost_exact for its existing approval. warnings is empty unless audio_tracks is omitted and no task is named score; it then says final review and composition with the default score_task_id will refuse the recipe. Preparation checks the score_task_id it receives.\n"
             'Example: {"action": "inspect"}.\n'
             "Film is experimental. Load validates before mutation and preserves identity. Save the blend file to retain it. New production deliberately gives the same task names a fresh identity; it does not submit or recover work.\n"
@@ -3422,63 +4035,108 @@ SPECS = (
         ),
         _schema(
             {
-                "action": {"type": "string", "enum": ["inspect", "load", "new_production"]},
-                "recipe": {"type": "object"},
+                "action": {
+                    "type": "string",
+                    "enum": ["inspect", "load", "new_production"],
+                    "description": "inspect (default), load or new_production.",
+                },
+                "recipe": {
+                    "type": "object",
+                    "description": "Required for load: a raw Film JSON object.",
+                },
             }
         ),
         film_recipe,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": True,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        title="Film Recipe",
     ),
     ToolSpec(
         "estimate_film_task",
         (
             "Request the exact server price for one model task in the loaded Film recipe.\n"
-            "Args: production_id and task_id are required strings from film_recipe.\n"
             "Returns: quote_id, production_id, task_id, model_id, resolved parameters and cu_cost_exact.\n"
             'Example: {"production_id": "saved-production", "task_id": "shot-one"}.\n'
             "Film is experimental. Uses saved scoped dependencies and the shared SDK model quote; never submits. Existing task identities cannot be spent again. Discard an unused quote before repricing.\n"
             "Platform equivalent: estimate_cost for the recipe model's resolved inputs."
         ),
         _schema(
-            {"production_id": {"type": "string"}, "task_id": {"type": "string"}},
+            {
+                "production_id": {
+                    "type": "string",
+                    "description": "production_id from film_recipe.",
+                },
+                "task_id": {"type": "string", "description": "task_id from film_recipe."},
+            },
             ["production_id", "task_id"],
         ),
         estimate_film_task,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
+        title="Estimate a Film Task",
     ),
     ToolSpec(
         "approve_film_task",
         (
             "Approve one unchanged Film estimate and save its identity before one paid submission.\n"
-            "Args: quote_id and approved_cost are required strings; approve the returned cu_cost_exact verbatim.\n"
             "Returns: request_id/local_id, state and recovery note.\n"
             'Example: {"quote_id": "returned-quote", "approved_cost": "0.10000000000000001"}.\n'
             "Film is experimental. Requires explicit spending approval. Results download through the shared model lifecycle and remain saved for explicit application. Never repeat an uncertain submission.\n"
             "Platform equivalent: generate for the approved Film model task."
         ),
         _schema(
-            {"quote_id": {"type": "string"}, "approved_cost": {"type": "string"}},
+            {
+                "quote_id": {"type": "string", "description": "quote_id from estimate_film_task."},
+                "approved_cost": {
+                    "type": "string",
+                    "description": "The exact cu_cost_exact string the user explicitly approved, unchanged.",
+                },
+            },
             ["quote_id", "approved_cost"],
         ),
         approve_film_task,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
+        title="Approve a Film Task",
     ),
     ToolSpec(
         "discard_film_estimate",
         (
             "Release one unsubmitted Film estimate so its task can be repriced.\n"
-            "Args: quote_id is the required string from estimate_film_task.\n"
             "Returns: discarded.\n"
             'Example: {"quote_id": "returned-quote"}.\n'
             "Film is experimental. Does not cancel or change saved jobs.\n"
             "Platform equivalent: none; local approval handle."
         ),
-        _schema({"quote_id": {"type": "string"}}, ["quote_id"]),
+        _schema(
+            {"quote_id": {"type": "string", "description": "quote_id from estimate_film_task."}},
+            ["quote_id"],
+        ),
         discard_film_estimate,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+        title="Discard a Film Estimate",
     ),
     ToolSpec(
         "bind_film_upload",
         (
             "Associate one imported saved upload with a Film upload task without sending bytes.\n"
-            "Args: production_id/task_id identify the loaded Film task; context_id, request_id and integer expected_revision come from list_reference_uploads. All required.\n"
             "Returns: production_id, task_id, upload_request_id and bound state.\n"
             'Example: {"production_id": "saved-production", "task_id": "reference", "context_id": "current", "request_id": "upload", "expected_revision": 4}.\n'
             "Film is experimental. Requires an unchanged imported upload in the selected scope. The association is durable and immutable; choose a new task name for a different source.\n"
@@ -3486,22 +4144,40 @@ SPECS = (
         ),
         _schema(
             {
-                "production_id": {"type": "string"},
-                "task_id": {"type": "string"},
-                "context_id": {"type": "string"},
-                "request_id": {"type": "string"},
-                "expected_revision": {"type": "integer", "minimum": 0},
+                "production_id": {
+                    "type": "string",
+                    "description": "The loaded Film task's production_id.",
+                },
+                "task_id": {"type": "string", "description": "The loaded Film task's task_id."},
+                "context_id": {
+                    "type": "string",
+                    "description": "context_id from list_reference_uploads.",
+                },
+                "request_id": {
+                    "type": "string",
+                    "description": "The upload's request_id from list_reference_uploads.",
+                },
+                "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The upload's revision from list_reference_uploads.",
+                },
             },
             ["production_id", "task_id", "context_id", "request_id", "expected_revision"],
         ),
         bind_film_upload,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        title="Bind a Film Upload",
     ),
     ToolSpec(
         "upload_reference",
         (
             "Upload an explicitly chosen image, audio, video or 3D file through the shared durable upload session.\n"
-            "Args:\n  - path: required string, local file path selected by the user.\n"
-            "  - kind: optional string, image (default), audio, video or 3d; must match the file extension.\n"
             "Returns: context_id, reference_id, staging/upload state, request_id when persisted, kind and content_type after staging, and note.\n"
             'Example: {"path": "/chosen/reference.png"}.\n'
             "Only two kinds of file are accepted: one the extension saved in its own folders (such as a downloaded result), or one the user chose in Blender during this session (a form's Upload button or a drop on the Scenario sidebar, the Render Video first-frame field or a workflow File field). Any other path, including the Output Folder, is refused with UploadRefused before anything is read or sent; ask the user to choose the file in Blender, or use capture_reference for the scene. Links are followed, so a link to an outside file is refused too.\n"
@@ -3510,40 +4186,60 @@ SPECS = (
         ),
         _schema(
             {
-                "path": {"type": "string"},
+                "path": {"type": "string", "description": "Local file path the user selected."},
                 "kind": {
                     "type": "string",
                     "enum": ["image", "audio", "video", "3d"],
                     "default": "image",
+                    "description": "image (default), audio, video or 3d; must match the file extension.",
                 },
             },
             ["path"],
         ),
         upload_reference,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
+        title="Upload a Reference File",
     ),
     ToolSpec(
         "reference_upload_status",
         (
             "Read a reference upload's progress while the shared session advances its already authorized work.\n"
-            "Args:\n  - context_id: required string, context from upload_reference or capture_reference.\n"
-            "  - reference_id: required string, the returned session-owned upload handle.\n"
             "Returns: reference_id, request_id, revision, state, asset_id, kind, content_type, error and pending. Kind and content_type are null until staging completes.\n"
             'Example: {"context_id": "from-upload", "reference_id": "from-upload"}.\n'
-            "Use asset_id only after state imported. A changed context rejects old handles; use list_reference_uploads after restart. This does not create or replay uploads.\n"
+            "Use asset_id only after state imported. A changed context rejects old handles; use list_reference_uploads (catalog) after restart. This does not create or replay uploads.\n"
             "Platform equivalent: upload status retrieval."
         ),
         _schema(
-            {"context_id": {"type": "string"}, "reference_id": {"type": "string"}},
+            {
+                "context_id": {
+                    "type": "string",
+                    "description": "context_id from upload_reference or capture_reference.",
+                },
+                "reference_id": {
+                    "type": "string",
+                    "description": "The session-owned upload handle they returned.",
+                },
+            },
             ["context_id", "reference_id"],
         ),
         reference_upload_status,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+        title="Reference Upload Status",
     ),
     ToolSpec(
         "list_reference_uploads",
         (
             "Inspect saved uploads under the selected credential scope, including after restart.\n"
-            "Args: none.\n"
             "Returns: context_id and uploads with request_id, revision, state, suggested action, upload_id, asset_id, kind and content_type.\n"
             "Example: {}.\n"
             "Inspection makes no network request, sends no bytes and never resumes uncertain initialization or parts. Action restart_upload marks an unfinished upload this session cannot continue. Use recover_reference_upload for explicit known-upload reads, restarts or local cleanup.\n"
@@ -3551,16 +4247,18 @@ SPECS = (
         ),
         _schema({}),
         list_reference_uploads,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+        title="List Reference Uploads",
     ),
     ToolSpec(
         "recover_reference_upload",
         (
             "Explicitly inspect a known remote upload, cancel unclaimed preparation, restart an unfinished upload, or clean its finished private source copy.\n"
-            "Args:\n  - context_id: required string, context from list_reference_uploads.\n"
-            "  - request_id: required string, saved local upload identity.\n"
-            "  - expected_revision: required nonnegative integer, observed saved revision.\n"
-            "  - action: required string, refresh, cancel_prepared, restart or cleanup.\n"
             "Returns: request_id, state, revision, asset_id, kind and content_type; restart also returns reference_id and replacement_request_id.\n"
             'Example: {"context_id": "from-list", "request_id": "from-list", "expected_revision": 2, "action": "refresh"}.\n'
             "Refresh sends only a status read. Restart is for an uploading or part-uncertain upload whose suggested action is restart_upload: Scenario issues part destinations only once, so it marks that upload abandoned (never completed) and uploads the verified saved copy as a new request; poll reference_upload_status with the returned reference_id. Cleanup accepts only finished records and never deletes the original user file. No action resends a part to the same upload or repeats initialization or finalization.\n"
@@ -3568,48 +4266,62 @@ SPECS = (
         ),
         _schema(
             {
-                "context_id": {"type": "string"},
-                "request_id": {"type": "string"},
-                "expected_revision": {"type": "integer", "minimum": 0},
+                "context_id": {
+                    "type": "string",
+                    "description": "context_id from list_reference_uploads.",
+                },
+                "request_id": {"type": "string", "description": "The saved upload's request_id."},
+                "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The saved upload's revision as last observed.",
+                },
                 "action": {
                     "type": "string",
                     "enum": ["refresh", "cancel_prepared", "restart", "cleanup"],
+                    "description": "refresh, cancel_prepared, restart or cleanup.",
                 },
             },
             ["context_id", "request_id", "expected_revision", "action"],
         ),
         recover_reference_upload,
-        {"destructiveHint": True},
+        {
+            "readOnlyHint": False,
+            "destructiveHint": True,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
+        title="Recover a Reference Upload",
     ),
     ToolSpec(
         "prepare_result_application",
         (
             "Prepare explicit saved image/media/model import, material assignment, panorama World replacement, session-local World restoration, or a Render Video first frame from a saved image.\n"
-            "Args:\n"
-            "  - context_id: required string, current context from list_local_jobs.\n"
-            "  - request_id: required string, saved local job identity.\n"
-            "  - expected_revision: required nonnegative integer, observed saved revision.\n"
-            "  - purpose: import (default), material, world, restore_world, mesh_edit, mesh_source, video_first_frame, camera_background (another scene camera background from a PNG, JPEG, OpenEXR, MP4 or WebM asset_id) or image_plane (a new plane at the cursor from an image asset_id; plane_unlit true emits its colour); material uses the active mesh and saved unambiguous texture roles; World replacement requires asset_id; a material map, or an image whose downloaded file header declares a size other than 2:1, is refused, and job_status omits apply_world when no other image remains. video_first_frame binds one downloaded PNG, JPEG or WebP colour result (job_status action use_first_frame) to the current scene's Render Video first frame by reusing its saved asset ID; it requires asset_id, a loaded Render Video model with an image input and no existing first-frame slot. The frame goes where render_form first_frame_route says.\n"
-            "  - asset_id: optional saved asset ID; required for one MP4/WebM video, MP3/WAV/OGG audio strip or video_first_frame image, or the key of one importable unit from job_status import_units for a GLB, glTF, FBX, OBJ or PLY model or SPZ or .splat Gaussian splats. Omit for PNG/EXR image import.\n"
-            "  - splat_max_points: optional integer 250000, 500000, 1000000 (default) or 2000000 for an SPZ, PLY or .splat unit; denser files are thinned evenly.\n"
-            "  - splat_axes: optional OPENGL (saved right/up/back) or OPENCV (saved right/down/forward) for an SPZ, PLY or .splat unit; the default is the file format's convention (OPENGL for SPZ, OPENCV for PLY and .splat), which providers may not follow.\n"
-            "  - target_size_m: optional length in Blender units (metres at the default unit scale) from 0.01 to 1000 for a model import unit; the new group is scaled uniformly so its longest side has this length, with its bottom center still at the cursor. The longest side does not depend on how the provider oriented the model; read the height from dimensions_m after the import. Omit to keep the saved size.\n"
-            "  - tile_size_m: optional, 0.01 to 1000 (default 2), for purpose material: world metres per texture repeat. The approval reports it with projection BOX (a mesh without UVs: box projection, scaled by its object scale) or UV.\n"
-            "  - mesh_policy: REMESH, UV, RETEXTURE, PARTS, RIG or ANIMATE; omit to start from the job's Edit 3D task (Animate: ANIMATE for a source skinned to an armature, else RIG), or RIG for another skinned source, which accepts only RIG or ANIMATE (see mesh_policy_source). ANIMATE ignores mesh_placement and keep_original. The approval note explains the chosen edit.\n"
-            "  - mesh_placement: WORLD, LOCAL or FIT; FIT (not ANIMATE) applies one uniform scale and offset only if the result verifiably matches the source. Default: FIT, except WORLD for ANIMATE and the REMESH fallback.\n"
-            "  - keep_texture: SELECTED, HEAD or NONE for RETEXTURE; omit to start on faces selected in Edit Mode, else a standing character's head; kept_note says what keeps its texture.\n"
-            "  - keep_original: boolean, default true; keep a hidden copy of the original mesh. mesh_edit and mesh_source need the asset_id of a GLB, glTF, FBX or OBJ unit; mesh_source uses the unchanged source exported for the single captured input (every exported object), ignores selection and ends with undo, load or restart.\n"
-            "Returns: context_id, application_id, request_id, revision, reuse, scene, images or asset_id/kind/frame, model format/primary/members/resources, cursor, splat_options (max_points and axes, null for mesh formats) and target_size_m (null keeps the saved size), or World format, and note. mesh_edit and mesh_source return target (null for several objects), targets, asset_id, mesh_policy, mesh_policy_source (requested, edit3d_task, rigged_source or default), edit3d_task, format, primary, mesh_placement, keep_original, keep_texture, kept_faces, kept_note, result_to_source and fit_bases (FIT only). video_first_frame returns kind, lane, model_id, input, input_label, sent_as, reason, asset_id, file, replaces_first_frame_path, enables_first_frame and mode=reuse_asset instead of reuse; sent_as=reference_image means the image becomes image 1 of input, and note says why. camera_background also returns camera, backgrounds_kept and frame; image_plane cursor and plane_unlit.\n"
+            "Returns: context_id, application_id, request_id, revision, reuse, scene, images or asset_id/kind/frame, model format/primary/members/resources, cursor, splat_options (max_points and axes, null for mesh formats) and target_size_m (null keeps the saved size), or World format, and note. mesh_edit and mesh_source add target, targets, mesh_policy, mesh_policy_source, edit3d_task, mesh_placement, keep_original, keep_texture, kept_faces, kept_note, result_to_source and fit_bases. video_first_frame returns kind, lane, model_id, input, sent_as (reference_image: the image becomes image 1 of input), reason, asset_id, file, replaces_first_frame_path, enables_first_frame and mode=reuse_asset. camera_background adds camera, backgrounds_kept and frame; image_plane cursor and plane_unlit.\n"
             'Example: {"context_id": "from-list", "request_id": "from-list", "expected_revision": 8}.\n'
-            "Show the destination, selected assets and media frame, model format, files, cursor, target size and splat options, material target/slot/roles/tile size, World operation/format, mesh target/policy/placement/Keep original, or first-frame model/input, sent_as with its note and replaced file before apply_result_application. A model import reads only the listed members and, for glTF, the listed resources its references name; nothing is imported automatically and a model that is not primary is an alternate result. Splats are shown as a coloured point cloud, not rendered as Gaussian splats; to change splat options or the target size, prepare again and show the new approval. It spends no credits and imports nothing but may fetch missing files first. Ready or confirmed rolled-back results use their original application claim. Completed results require a new local reuse approval; show reuse=true as another application, never another generation. Unfinished reuse blocks another attempt. Restoration applies to this session's most recent World assignment for this job.\n"
+            "Show the destination and every choice it returns (assets, frame, format, cursor, target size, splat options, material slot and roles, World operation, mesh policy and placement, or the replaced first-frame file) before apply_result_application. It spends no credits and imports nothing but may fetch missing files first. Completed results require a new local reuse approval; show reuse=true as another application, never another generation. Unfinished reuse blocks another attempt.\n"
+            "A model import reads only the listed members and, for glTF, the listed resources its references name; a model that is not primary is an alternate result. Splats are shown as a coloured point cloud, not rendered as Gaussian splats; to change splat options or the target size, prepare again and show the new approval. Restoration applies to this session's most recent World assignment for this job.\n"
             "Platform equivalent: none; this captures a local Blender destination."
         ),
         _schema(
             {
-                "context_id": {"type": "string"},
-                "request_id": {"type": "string"},
-                "expected_revision": {"type": "integer", "minimum": 0},
-                "asset_id": {"type": "string"},
+                "context_id": {
+                    "type": "string",
+                    "description": "Current context_id from list_local_jobs.",
+                },
+                "request_id": {
+                    "type": "string",
+                    "description": "The saved local job's request_id.",
+                },
+                "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The job's revision as last observed, from list_local_jobs.",
+                },
+                "asset_id": {
+                    "type": "string",
+                    "description": "A saved asset ID. Required for an MP4/WebM video, MP3/WAV/OGG audio strip, video_first_frame image, World, camera_background or image_plane, and for a model or splat: the key of one job_status import_units entry (GLB, glTF, FBX, OBJ, PLY, SPZ or .splat). Omit for PNG/EXR image import.",
+                },
                 "purpose": {
                     "type": "string",
                     "enum": [
@@ -3623,66 +4335,121 @@ SPECS = (
                         "camera_background",
                         "image_plane",
                     ],
+                    "description": "import (default), material (active mesh, saved unambiguous texture roles), world (a 2:1 image; maps are refused), restore_world, mesh_edit, mesh_source (the unchanged exported source of the single captured input; ends with undo, load or restart), video_first_frame (a downloaded PNG, JPEG or WebP colour result bound to the scene's Render Video first frame, where the first_frame_route of render_form (catalog) says; needs an image input and no first-frame slot), camera_background (PNG, JPEG, OpenEXR, MP4 or WebM) or image_plane (a new plane at the cursor).",
                 },
-                "plane_unlit": {"type": "boolean"},
+                "plane_unlit": {
+                    "type": "boolean",
+                    "description": "For image_plane: true makes the plane emit its colour.",
+                },
                 "mesh_policy": {
                     "type": "string",
                     "enum": ["REMESH", "UV", "RETEXTURE", "PARTS", "RIG", "ANIMATE"],
+                    "description": "REMESH, UV, RETEXTURE, PARTS, RIG or ANIMATE. Omit to follow the job's Edit 3D task, or RIG for another skinned source, which accepts only RIG or ANIMATE (see mesh_policy_source). ANIMATE ignores mesh_placement and keep_original.",
                 },
-                "mesh_placement": {"type": "string", "enum": ["WORLD", "LOCAL", "FIT"]},
-                "keep_original": {"type": "boolean"},
-                "keep_texture": {"type": "string", "enum": ["SELECTED", "HEAD", "NONE"]},
+                "mesh_placement": {
+                    "type": "string",
+                    "enum": ["WORLD", "LOCAL", "FIT"],
+                    "description": "WORLD, LOCAL or FIT (default, except WORLD for ANIMATE and the REMESH fallback). FIT applies one uniform scale and offset only if the result verifiably matches the source.",
+                },
+                "keep_original": {
+                    "type": "boolean",
+                    "description": "Keep a hidden copy of the original mesh (default true). mesh_edit and mesh_source need a GLB, glTF, FBX or OBJ unit.",
+                },
+                "keep_texture": {
+                    "type": "string",
+                    "enum": ["SELECTED", "HEAD", "NONE"],
+                    "description": "For RETEXTURE: SELECTED, HEAD or NONE; omit to keep faces selected in Edit Mode, else a standing character's head.",
+                },
                 "splat_max_points": {
                     "type": "integer",
                     "enum": [250000, 500000, 1000000, 2000000],
+                    "description": "For an SPZ, PLY or .splat unit: 1000000 (default) or another listed density; denser files are thinned evenly.",
                 },
-                "splat_axes": {"type": "string", "enum": ["OPENGL", "OPENCV"]},
-                "target_size_m": {"type": "number", "minimum": 0.01, "maximum": 1000},
-                "tile_size_m": {"type": "number", "minimum": 0.01, "maximum": 1000},
+                "splat_axes": {
+                    "type": "string",
+                    "enum": ["OPENGL", "OPENCV"],
+                    "description": "For an SPZ, PLY or .splat unit: OPENGL (right/up/back) or OPENCV (right/down/forward); default OPENGL for SPZ, OPENCV for PLY and .splat, which providers may not follow.",
+                },
+                "target_size_m": {
+                    "type": "number",
+                    "minimum": 0.01,
+                    "maximum": 1000,
+                    "description": "For a model unit: scale the new group uniformly so its longest side has this length, from 0.01 to 1000 Blender units, with its bottom center still at the cursor; read the height from dimensions_m after import. Omit to keep the saved size.",
+                },
+                "tile_size_m": {
+                    "type": "number",
+                    "minimum": 0.01,
+                    "maximum": 1000,
+                    "description": "For material: world metres per texture repeat (default 2), reported with projection BOX or UV.",
+                },
             },
             ["context_id", "request_id", "expected_revision"],
         ),
         prepare_result_application,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        title="Prepare a Result Application",
     ),
     ToolSpec(
         "apply_result_application",
         (
             "Apply or restore saved results after the user approves the prepared destination and operation.\n"
-            "Args:\n"
-            "  - context_id: required string, context from prepare_result_application.\n"
-            "  - application_id: required string, single-use approval handle from prepare_result_application.\n"
             "Returns: saved job status, revision, images, imported object names, materials, model_import (for a model, also the new group's root, scale, dimensions_m and bottom_z_m) and any delivery error.\n"
             'Example: {"context_id": "from-prepare", "application_id": "from-prepare"}.\n'
-            "Call only after explicit destination approval. Verification runs off the main thread; application rechecks the captured scene/file revision and media frame or model cursor. Media uses a persistent private file; video omits embedded audio and scene timing is unchanged. Changed contexts or records require fresh review. World replacement or restoration changes only the approved scene World with guarded owned-data cleanup. Material assignment changes only the approved mesh slot to a new packed material; it preserves old materials and other slots. Mesh edit replaces only the captured target under its prepared policy, placement and Keep original choice. A video first frame rehashes the saved image against its receipt, then binds its saved asset ID to the unchanged Render Video form without an upload, a local path or a saved-job change; status first_frame reports bound or failed, and the next quote needs a fresh estimate_cost. A model import rehashes every member into a private copy before its claim: a changed or unsupported package leaves the saved job unchanged (ready, or applied for a reuse) with an error starting with Nothing was imported; a reuse claim of a completed job names every member read. An approved target_size_m scales the new group's root uniformly, keeping its bottom center at the cursor; model_import dimensions_m and bottom_z_m include the root's scale, which scene_summary dimensions of the imported objects leave out. SPZ, PLY and .splat units are first read on a worker in the single local-operation slot: splats are decoded there with the approved splat_options and become a new point cloud, a PLY without splat data continues as a mesh, and a changed or undecodable file stops the same way. While a local render or Film media inspection holds that slot, SPZ and .splat imports are refused before anything is queued, and a PLY is only verified: a mesh imports and splat data stops the same way. This performs no generation, downloads or file save. Never repeat an uncertain import; inspect the saved job.\n"
+            "Call only after explicit destination approval. Never repeat an uncertain import; inspect the saved job. Changed contexts or records require fresh review. This performs no generation, downloads or file save.\n"
+            "Application rechecks the captured scene/file revision and media frame or model cursor. Video omits embedded audio and scene timing is unchanged. World replacement or restoration changes only the approved scene World with guarded owned-data cleanup. Material assignment changes only the approved mesh slot to a new packed material; it preserves old materials and other slots. Mesh edit replaces only the captured target under its prepared policy, placement and Keep original choice. A video first frame binds the rehashed saved image's asset ID to the unchanged Render Video form, with no upload, local path or saved-job change; status first_frame reports bound or failed, and the next quote needs a fresh estimate_cost. A model import rehashes every member into a private copy before its claim: a changed or unsupported package leaves the saved job unchanged with an error starting with Nothing was imported. An approved target_size_m scales the new group's root uniformly, keeping its bottom center at the cursor; model_import dimensions_m and bottom_z_m include the root's scale, which scene_summary dimensions of the imported objects leave out. SPZ, PLY and .splat units are decoded on a worker in the single local-operation slot; while a local render or Film media inspection holds it, splat imports are refused before anything is queued.\n"
             "Platform equivalent: none; this applies saved results locally in Blender."
         ),
         _schema(
-            {"context_id": {"type": "string"}, "application_id": {"type": "string"}},
+            {
+                "context_id": {
+                    "type": "string",
+                    "description": "context_id from prepare_result_application.",
+                },
+                "application_id": {
+                    "type": "string",
+                    "description": "The single-use approval handle from prepare_result_application.",
+                },
+            },
             ["context_id", "application_id"],
         ),
         apply_result_application,
-        {"destructiveHint": True},
+        {
+            "readOnlyHint": False,
+            "destructiveHint": True,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        title="Apply a Result",
     ),
     ToolSpec(
         "recover_local_job",
         (
             "Explicitly recover a saved job without repeating generation or importing into another scene.\n"
-            "Args:\n"
-            "  - context_id: required string from list_local_jobs.\n"
-            "  - request_id: required local job identity.\n"
-            "  - expected_revision: required observed integer revision.\n"
-            "  - action: refresh, resume, cancel, recover_download, stop_download, retry_receipt or find_cloud_job.\n"
             "Returns: saved status, revision, available actions and delivery error if any.\n"
             'Example: {"context_id":"from-list","request_id":"from-list","expected_revision":2,"action":"resume"}.\n'
-            "Refresh reads once; resume polls and downloads without automatic import. Cancel is listed only after a refresh confirms a running inference job, the only job type Scenario documents as cancellable; it requests cancellation once and observes the actual outcome. Other jobs are refused without a request and keep running. A running workflow job cannot be canceled: cancel returns an explanation and sends nothing; with the user's approval, reject a waiting step through decide_workflow_step instead. recover_download verifies interrupted local receipts without network calls. stop_download is listed only while this session downloads the job's results; it stops the transfer without saving a partial file, the job becomes download_failed and resume starts the download again. It also stops a fetch. retry_receipt saves an already completed import without repeating it and requires the same live owner. find_cloud_job lists, read-only, recent cloud jobs that could belong to an unconfirmed submission; job_status then reports them as cloud_candidates. Only the user links one, in Blender's Jobs list: link_cloud_job and mark_reviewed are refused here. Stale contexts/revisions are rejected and nothing resubmits an uncertain submission.\n"
+            "Refresh reads once; resume polls and downloads without automatic import. Cancel is listed only after a refresh confirms a running inference job, the only job type Scenario documents as cancellable; it requests cancellation once and observes the actual outcome. Other jobs are refused without a request and keep running. A running workflow job cannot be canceled: cancel returns an explanation and sends nothing; with the user's approval, reject a waiting step through decide_workflow_step (catalog) instead. recover_download verifies interrupted local receipts without network calls. stop_download is listed only while this session downloads the job's results; it stops the transfer without saving a partial file, the job becomes download_failed and resume starts the download again. It also stops a fetch. retry_receipt saves an already completed import without repeating it and requires the same live owner. find_cloud_job lists, read-only, recent cloud jobs that could belong to an unconfirmed submission; job_status then reports them as cloud_candidates. Only the user links one, in Blender's Jobs list: link_cloud_job and mark_reviewed are refused here. Stale contexts/revisions are rejected and nothing resubmits an uncertain submission.\n"
             "Platform equivalent: jobs.retrieve, jobs.list, jobs.trigger_action and assets.retrieve through the shared SDK, plus local receipt recovery."
         ),
         _schema(
             {
-                "context_id": {"type": "string"},
-                "request_id": {"type": "string"},
-                "expected_revision": {"type": "integer", "minimum": 0},
+                "context_id": {
+                    "type": "string",
+                    "description": "Current context_id from list_local_jobs.",
+                },
+                "request_id": {
+                    "type": "string",
+                    "description": "The saved local job's request_id.",
+                },
+                "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The job's revision as last observed, from list_local_jobs.",
+                },
                 "action": {
                     "type": "string",
                     "enum": [
@@ -3694,18 +4461,24 @@ SPECS = (
                         "retry_receipt",
                         "find_cloud_job",
                     ],
+                    "description": "refresh, resume, cancel, recover_download, stop_download, retry_receipt or find_cloud_job.",
                 },
             },
             ["context_id", "request_id", "expected_revision", "action"],
         ),
         recover_local_job,
-        {"destructiveHint": True},
+        {
+            "readOnlyHint": False,
+            "destructiveHint": True,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
+        title="Recover a Local Job",
     ),
     ToolSpec(
         "list_local_jobs",
         (
             "Inspect durable local jobs for the selected API-key pair without network requests.\n"
-            "Args: none.\n"
             "Returns: context_id and jobs[] with request_id, revision, state, action, operation, target_id, cu_cost_exact and remote_job_id.\n"
             "Example: {}.\n"
             "Saved costs are informational, not spending approval. Unknown submissions require reconciliation, never automatic retry.\n"
@@ -3714,16 +4487,18 @@ SPECS = (
         ),
         _schema({}),
         list_local_jobs,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+        title="List Local Jobs",
     ),
     ToolSpec(
         "cancel_prepared_job",
         (
             "Cancel an unsubmitted durable local intent without contacting Scenario.\n"
-            "Args:\n"
-            "  - context_id: required string, current context returned by list_local_jobs.\n"
-            "  - request_id: required string, local durable request identity.\n"
-            "  - expected_revision: required nonnegative integer, observed record revision.\n"
             "Returns: request_id, revision and state (canceled).\n"
             'Example: {"context_id": "from-list", "request_id": "from-list", "expected_revision": 0}.\n'
             "Only prepared jobs can be canceled here. Claimed, uncertain, remote and changed-context jobs are rejected; this does not cancel a remote generation.\n"
@@ -3731,95 +4506,215 @@ SPECS = (
         ),
         _schema(
             {
-                "context_id": {"type": "string"},
-                "request_id": {"type": "string"},
-                "expected_revision": {"type": "integer", "minimum": 0},
+                "context_id": {
+                    "type": "string",
+                    "description": "Current context_id from list_local_jobs.",
+                },
+                "request_id": {
+                    "type": "string",
+                    "description": "The prepared job's durable request_id.",
+                },
+                "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The job's revision as last observed, from list_local_jobs.",
+                },
             },
             ["context_id", "request_id", "expected_revision"],
         ),
         cancel_prepared_job,
-        {"destructiveHint": True},
+        {
+            "readOnlyHint": False,
+            "destructiveHint": True,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        title="Cancel a Prepared Job",
     ),
     ToolSpec(
         "estimate_blockout",
-        'Get the exact free estimate for the current scene\'s Blockout description or refinement. This reads the native Blockout fields (description, density, Best or Fast model, uploaded reference image) and current plan; it does not generate or build geometry. Approve the exact returned cu_cost_exact separately. Args: action DESIGN or REFINE. Returns: quote_id, action, model (the Scenario LLM model the tier resolved to), cu_cost_exact.\nExample: {"action": "DESIGN"}.\nPlatform equivalent: model_estimate for the Scenario LLM.',
-        _schema({"action": {"type": "string", "enum": ["DESIGN", "REFINE"]}}, []),
+        "Get the exact free estimate for the current scene's Blockout description or refinement. This reads the native Blockout fields (description, density, Best or Fast model, uploaded reference image) and current plan; it does not generate or build geometry. Approve the exact returned cu_cost_exact separately.\n"
+        "Returns: quote_id, action, model (the Scenario LLM model the tier resolved to), cu_cost_exact.\n"
+        'Example: {"action": "DESIGN"}.\n'
+        "Platform equivalent: model_estimate for the Scenario LLM.",
+        _schema(
+            {
+                "action": {
+                    "type": "string",
+                    "enum": ["DESIGN", "REFINE"],
+                    "description": "DESIGN for a new layout from the description, or REFINE for the current plan.",
+                }
+            },
+            [],
+        ),
         estimate_blockout,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
+        title="Estimate a Blockout",
     ),
     ToolSpec(
         "approve_blockout",
-        'Spend the explicitly approved exact cost once for estimate_blockout. Args: quote_id and approved_cost. Inputs, current plan and origin must still match. Returns: request_id and state. The unchanged source scene receives a complete plan; no geometry is built automatically. Inspect list_local_jobs after failure or restart; never repeat an uncertain submission.\nExample: {"quote_id": "saved-quote", "approved_cost": "1.25"}.\nPlatform equivalent: model_generate after exact local approval.',
+        "Spend the explicitly approved exact cost once for estimate_blockout. Inputs, current plan and origin must still match.\n"
+        "Returns: request_id and state. The unchanged source scene receives a complete plan; no geometry is built automatically. Inspect list_local_jobs after failure or restart; never repeat an uncertain submission.\n"
+        'Example: {"quote_id": "saved-quote", "approved_cost": "1.25"}.\n'
+        "Platform equivalent: model_generate after exact local approval.",
         _schema(
-            {"quote_id": {"type": "string"}, "approved_cost": {"type": "string"}},
+            {
+                "quote_id": {"type": "string", "description": "quote_id from estimate_blockout."},
+                "approved_cost": {
+                    "type": "string",
+                    "description": "The exact cu_cost_exact string the user explicitly approved, unchanged.",
+                },
+            },
             ["quote_id", "approved_cost"],
         ),
         approve_blockout,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
+        title="Approve a Blockout",
     ),
     ToolSpec(
         "prepare_blockout_plan",
-        'Read and validate one saved Scenario LLM plan for the current scene without generating or building geometry. Args: context_id, request_id, expected_revision from list_local_jobs. Returns: review_id, state, scene, elements, groups, replaces_plan, error. Poll blockout_plan_status until ready, then review the destination and replacement before apply_blockout_plan.\nExample: {"context_id": "current-context", "request_id": "saved-request", "expected_revision": 3}.\nPlatform equivalent: job_get and asset_get, followed by local destination review.',
+        "Read and validate one saved Scenario LLM plan for the current scene without generating or building geometry.\n"
+        "Returns: review_id, state, scene, elements, groups, replaces_plan, error. Poll blockout_plan_status until ready, then review the destination and replacement before apply_blockout_plan.\n"
+        'Example: {"context_id": "current-context", "request_id": "saved-request", "expected_revision": 3}.\n'
+        "Platform equivalent: job_get and asset_get, followed by local destination review.",
         _schema(
             {
-                "context_id": {"type": "string"},
-                "request_id": {"type": "string"},
-                "expected_revision": {"type": "integer", "minimum": 0},
+                "context_id": {
+                    "type": "string",
+                    "description": "Current context_id from list_local_jobs.",
+                },
+                "request_id": {
+                    "type": "string",
+                    "description": "The saved Blockout job's request_id.",
+                },
+                "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The job's revision as last observed, from list_local_jobs.",
+                },
             },
             ["context_id", "request_id", "expected_revision"],
         ),
         prepare_blockout_plan,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
+        title="Prepare a Blockout Plan",
     ),
     ToolSpec(
         "blockout_plan_status",
-        'Inspect a prepared saved-plan review or discard its finished approval handle. Args: context_id, review_id, optional discard. Returns: state, scene, elements, groups, replaces_plan, error; discarded state when requested. Never generates or changes a scene.\nExample: {"context_id": "current-context", "review_id": "saved-review"}.\nPlatform equivalent: local saved-result review.',
+        "Inspect a prepared saved-plan review or discard its finished approval handle.\n"
+        "Returns: state, scene, elements, groups, replaces_plan, error; discarded state when requested. Never generates or changes a scene.\n"
+        'Example: {"context_id": "current-context", "review_id": "saved-review"}.\n'
+        "Platform equivalent: local saved-result review.",
         _schema(
             {
-                "context_id": {"type": "string"},
-                "review_id": {"type": "string"},
-                "discard": {"type": "boolean"},
+                "context_id": {
+                    "type": "string",
+                    "description": "context_id from prepare_blockout_plan.",
+                },
+                "review_id": {
+                    "type": "string",
+                    "description": "review_id from prepare_blockout_plan.",
+                },
+                "discard": {
+                    "type": "boolean",
+                    "description": "true to discard the finished approval handle.",
+                },
             },
             ["context_id", "review_id"],
         ),
         blockout_plan_status,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+        title="Blockout Plan Status",
     ),
     ToolSpec(
         "apply_blockout_plan",
-        'Use a ready saved-plan review once, after explicit destination and replacement approval. Args: context_id, review_id from prepare_blockout_plan. Returns: scene, elements, geometry_changed=false. Replaces only the unchanged destination scene stored Blockout plan; use native Build blockout separately. Never spends or builds geometry.\nExample: {"context_id": "current-context", "review_id": "saved-review"}.\nPlatform equivalent: local plan application.',
+        "Use a ready saved-plan review once, after explicit destination and replacement approval.\n"
+        "Returns: scene, elements, geometry_changed=false. Replaces only the unchanged destination scene stored Blockout plan; use native Build blockout separately. Never spends or builds geometry.\n"
+        'Example: {"context_id": "current-context", "review_id": "saved-review"}.\n'
+        "Platform equivalent: local plan application.",
         _schema(
-            {"context_id": {"type": "string"}, "review_id": {"type": "string"}},
+            {
+                "context_id": {
+                    "type": "string",
+                    "description": "context_id from prepare_blockout_plan.",
+                },
+                "review_id": {
+                    "type": "string",
+                    "description": "review_id from prepare_blockout_plan.",
+                },
+            },
             ["context_id", "review_id"],
         ),
         apply_blockout_plan,
-        {"destructiveHint": True},
+        {
+            "readOnlyHint": False,
+            "destructiveHint": True,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        title="Apply a Blockout Plan",
     ),
     ToolSpec(
         "read_model_text",
-        'Read one explicitly selected complete text asset from a successful saved model job, including after restart. Obtain context_id and revision from list_local_jobs and asset_id from job_status results. Returns: request_id, asset_id and bounded full text. Never spends, parses a plan, applies to the scene or substitutes a truncated preview. Args: context_id, request_id, expected_revision, asset_id.\nExample: {"context_id": "current-context", "request_id": "saved-request", "expected_revision": 3, "asset_id": "asset_text"}.\nPlatform equivalent: job_get and asset_get without generation.',
+        "Read one explicitly selected complete text asset from a successful saved model job, including after restart.\n"
+        "Returns: request_id, asset_id and bounded full text. Never spends, parses a plan, applies to the scene or substitutes a truncated preview.\n"
+        'Example: {"context_id": "current-context", "request_id": "saved-request", "expected_revision": 3, "asset_id": "asset_text"}.\n'
+        "Platform equivalent: job_get and asset_get without generation.",
         _schema(
             {
-                "context_id": {"type": "string"},
-                "request_id": {"type": "string"},
-                "expected_revision": {"type": "integer", "minimum": 0},
-                "asset_id": {"type": "string"},
+                "context_id": {
+                    "type": "string",
+                    "description": "Current context_id from list_local_jobs.",
+                },
+                "request_id": {
+                    "type": "string",
+                    "description": "The saved local job's request_id.",
+                },
+                "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The job's revision as last observed, from list_local_jobs.",
+                },
+                "asset_id": {
+                    "type": "string",
+                    "description": "The text asset's ID from job_status results.",
+                },
             },
             ["context_id", "request_id", "expected_revision", "asset_id"],
         ),
         read_model_text,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": True,
+        },
+        title="Read a Model's Text Result",
     ),
     ToolSpec(
         "inspect_result_previews",
         (
             "Inspect the previews of a downloaded saved job's results, as the native preview tiles and Waveform control show them, without generating, spending, applying or changing the scene or saved job.\n"
-            "Args:\n"
-            "  - context_id, request_id, expected_revision: required, from list_local_jobs; the job must be ready, applying, apply_failed or applied.\n"
-            "  - asset_id: optional, one result from job_status results. Without it, every downloaded result with a preview kind, in the order the native tiles page through four at a time: video, audio, embedded models and base color or untagged images first.\n"
-            "  - envelope: optional boolean, default false. Also decode this audio result's waveform envelope from its verified saved file in an offline Blender process, like Waveform; requires asset_id.\n"
-            "  - action: inspect (default), retry (prepare asset_id's previews again and clear a missing marker, like Retry preview) or cancel (stop asset_id's local decoding, like the waveform's Cancel).\n"
-            "  - bins: optional integer from 8 to 256, default 64, the envelope levels returned.\n"
-            "  - wait: optional seconds from 0 to 60, default 0. Waits off Blender's main thread until the requested previews, the envelope when envelope is true and otherwise the stills, are no longer queued, pending or decoding; in_progress still reports any returned rendition in progress.\n"
             "Returns: context_id, request_id, revision, in_progress and results[] with asset_id, number, caption, media_type, kind and renditions. Each rendition has state (queued, pending, offline, decode, ready, missing, failed or unsupported) and reason when set. A still of a result with a preview kind adds source (local or scenario); a ready one adds media_type, width, height and size. A ready envelope adds seconds, sample_rate, channels, silent, overall_rms, overall_peak, bins and rms and peaks levels from 0 to 1. Never returns image bytes, file paths or URLs.\n"
             "Video, 3D and audio stills are Scenario's preview images, read while Online Access allows (offline otherwise; nothing is sent) and polled for about five minutes when missing. Image stills and envelopes use only verified saved files; only an interactive Blender decodes image stills. No tool launches a player.\n"
             'Example: {"context_id": "current-context", "request_id": "saved-request", "expected_revision": 4, "asset_id": "asset_audio", "envelope": true, "wait": 10}.\n'
@@ -3827,66 +4722,149 @@ SPECS = (
         ),
         _schema(
             {
-                "context_id": {"type": "string"},
-                "request_id": {"type": "string"},
-                "expected_revision": {"type": "integer", "minimum": 0},
-                "asset_id": {"type": "string"},
-                "envelope": {"type": "boolean"},
-                "action": {"type": "string", "enum": ["inspect", "retry", "cancel"]},
-                "bins": {"type": "integer", "minimum": 8, "maximum": 256},
-                "wait": {"type": "number", "minimum": 0, "maximum": 60},
+                "context_id": {
+                    "type": "string",
+                    "description": "Current context_id from list_local_jobs.",
+                },
+                "request_id": {
+                    "type": "string",
+                    "description": "The job's request_id; it must be ready, applying, apply_failed or applied.",
+                },
+                "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The job's revision as last observed, from list_local_jobs.",
+                },
+                "asset_id": {
+                    "type": "string",
+                    "description": "One result from job_status results. Omit for every downloaded result with a preview, in native tile order: video, audio, embedded models, then base color or untagged images.",
+                },
+                "envelope": {
+                    "type": "boolean",
+                    "description": "Also decode this audio result's waveform envelope offline, like Waveform; needs asset_id (default false).",
+                },
+                "action": {
+                    "type": "string",
+                    "enum": ["inspect", "retry", "cancel"],
+                    "description": "inspect (default), retry (prepare asset_id's previews again, like Retry preview) or cancel (stop asset_id's local decoding).",
+                },
+                "bins": {
+                    "type": "integer",
+                    "minimum": 8,
+                    "maximum": 256,
+                    "description": "Envelope levels returned, 8 to 256 (default 64).",
+                },
+                "wait": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 60,
+                    "description": "Seconds to wait off the main thread, 0 to 60 (default 0), until the requested previews, or the envelope, are no longer queued, pending or decoding.",
+                },
             },
             ["context_id", "request_id", "expected_revision"],
         ),
         inspect_result_previews,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        title="Inspect Result Previews",
     ),
     ToolSpec(
         "estimate_prompt",
-        'Get the exact server price for New, Rewrite or Translate on the current scene\'s native prompt field. This does not generate or change text. Args: lane and action (GENERATE, REWRITE, TRANSLATE). Returns: quote_id and cu_cost_exact. Obtain explicit approval of that exact cost before approve_prompt. The current field text/model must remain unchanged.\nExample: {"lane": "image", "action": "REWRITE"}.\nPlatform equivalent: prompt_spark for prompt generation; translation uses SDK generate.translate.',
+        "Get the exact server price for New, Rewrite or Translate on the current scene's native prompt field. This does not generate or change text.\n"
+        "Returns: quote_id and cu_cost_exact. Obtain explicit approval of that exact cost before approve_prompt. The current field text/model must remain unchanged.\n"
+        'Example: {"lane": "image", "action": "REWRITE"}.\n'
+        "Platform equivalent: prompt_spark for prompt generation; translation uses SDK generate.translate.",
         _schema(
             {
                 # Only native lanes have a prompt field; MCP-only lanes have none.
-                "lane": {"type": "string", "enum": list(NATIVE_LANES)},
-                "action": {"type": "string", "enum": ["GENERATE", "REWRITE", "TRANSLATE"]},
+                "lane": {
+                    "type": "string",
+                    "enum": list(NATIVE_LANES),
+                    "description": "The generation lane whose native prompt field is priced.",
+                },
+                "action": {
+                    "type": "string",
+                    "enum": ["GENERATE", "REWRITE", "TRANSLATE"],
+                    "description": "GENERATE (New), REWRITE or TRANSLATE.",
+                },
             },
             ["action"],
         ),
         _after_description(estimate_prompt),
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
+        title="Estimate a Prompt Action",
     ),
     ToolSpec(
         "approve_prompt",
-        'Spend the explicitly approved exact price once for a quote from estimate_prompt. Args: quote_id and approved_cost (the unchanged decimal string). Returns: request_id and queued state. Queues one durable submission; never retry an uncertain outcome. The shared runtime updates only the unchanged original prompt field. Inspect list_local_jobs for recovery.\nExample: {"quote_id": "saved-quote", "approved_cost": "1.25"}.\nPlatform equivalent: prompt_spark after separate local approval.',
+        "Spend the explicitly approved exact price once for a quote from estimate_prompt.\n"
+        "Returns: request_id and queued state. Queues one durable submission; never retry an uncertain outcome. The shared runtime updates only the unchanged original prompt field. Inspect list_local_jobs for recovery.\n"
+        'Example: {"quote_id": "saved-quote", "approved_cost": "1.25"}.\n'
+        "Platform equivalent: prompt_spark after separate local approval.",
         _schema(
-            {"quote_id": {"type": "string"}, "approved_cost": {"type": "string"}},
+            {
+                "quote_id": {"type": "string", "description": "quote_id from estimate_prompt."},
+                "approved_cost": {
+                    "type": "string",
+                    "description": "The exact cu_cost_exact string the user explicitly approved, unchanged.",
+                },
+            },
             ["quote_id", "approved_cost"],
         ),
         approve_prompt,
-        {"destructiveHint": True},
+        {
+            "readOnlyHint": False,
+            "destructiveHint": True,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
+        title="Approve a Prompt Action",
     ),
     ToolSpec(
         "read_prompt_result",
-        'Read full text from a saved successful prompt or translation job without generating, spending or applying it. Args: context_id, request_id and expected_revision from list_local_jobs; refresh a known remote job\'s status first if necessary. Returns: prompts; old scene origins are readable but are never silently applied to the current scene.\nExample: {"context_id": "current-context", "request_id": "saved-request", "expected_revision": 3}.\nPlatform equivalent: job_get and asset_get without generation.',
+        "Read full text from a saved successful prompt or translation job without generating, spending or applying it; refresh a known remote job's status first if necessary.\n"
+        "Returns: prompts; old scene origins are readable but are never silently applied to the current scene.\n"
+        'Example: {"context_id": "current-context", "request_id": "saved-request", "expected_revision": 3}.\n'
+        "Platform equivalent: job_get and asset_get without generation.",
         _schema(
             {
-                "context_id": {"type": "string"},
-                "request_id": {"type": "string"},
-                "expected_revision": {"type": "integer", "minimum": 0},
+                "context_id": {
+                    "type": "string",
+                    "description": "Current context_id from list_local_jobs.",
+                },
+                "request_id": {
+                    "type": "string",
+                    "description": "The saved prompt or translation job's request_id.",
+                },
+                "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The job's revision as last observed, from list_local_jobs.",
+                },
             },
             ["context_id", "request_id", "expected_revision"],
         ),
         read_prompt_result,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": True,
+        },
+        title="Read a Prompt Result",
     ),
     ToolSpec(
         "list_models",
         (
             "List the loaded lane catalog, with recommended models first and at most 40 matches, or the trained LoRAs and compositions the native picker offers.\n"
-            "Args:\n"
-            "  - lane: optional string, default image; image, video, 3d, material, audio, render_image, render_video, edit3d or panorama.\n"
-            "  - query: optional string, substring of the model name, description or id.\n"
-            "  - source: optional string, catalog (default), trained or all. trained and all need lane image or render_image.\n"
             "Returns: lane, models[] with id, name, description, capabilities and capability_status (empty, or the experimental note the picker shows). Retry after catalog loading completes. Lane panorama (Environment) lists only models with a verified 360 panorama contract; each entry adds contract with mode (GENERATE, FROM_IMAGE, HDRI or UPSCALE), output (ldr or hdr), description, references (parameter, kind still or panorama, required, max), sizes, locked, defaults and factor_parameter. trained and all also return trained[] (at most 40, available first, always including the rows the lane's saved default uses) with id, name, kind (lora or composition, or unsupported), type, private, available, reason when unavailable, routes[] (route stack or composition, model_id and name of the base model to run it with, model_input, and for stack scale_input, scale_range, scale_step, start_scale (where the native picker starts this LoRA's strength: its own declared strength, otherwise 0.75, within scale_range), default_scale (the base's declared default for an omitted strength), min_items and max_items), concepts for a composition and default when the lane's saved default uses it; bases reports checked/total/pending/error of base description reads and note asks to call again while they run.\n"
             'Example: {"lane": "image", "source": "trained"}.\n'
             "Prefer model_schema before choosing generation parameters; this is not the full platform catalog. A trained model runs only through a listed base: pass that base as model_id with the LoRA IDs and one strength each in its model_input/scale_input (start_scale sends what a picker choice sends; or the composition in its model_input) to estimate_cost. Trained listing reads the selected credentials and project's trained list and base model descriptions, like the picker's Trained chip; it never trains or spends.\n"
@@ -3894,40 +4872,62 @@ SPECS = (
         ),
         _schema(
             {
-                "lane": {"type": "string", "enum": list(LANES)},
-                "query": {"type": "string"},
-                "source": {"type": "string", "enum": ["catalog", "trained", "all"]},
+                "lane": {
+                    "type": "string",
+                    "enum": list(LANES),
+                    "description": "The generation lane: image (default), video, 3d, material, audio, render_image, render_video, edit3d or panorama.",
+                },
+                "query": {
+                    "type": "string",
+                    "description": "Substring of the model name, description or ID.",
+                },
+                "source": {
+                    "type": "string",
+                    "enum": ["catalog", "trained", "all"],
+                    "description": "catalog (default), trained or all; trained and all need lane image or render_image.",
+                },
             }
         ),
         list_models,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": True,
+        },
+        title="List Models",
     ),
     ToolSpec(
         "model_schema",
         (
             "Read the model's current form parameters for this Blender extension.\n"
-            "Args:\n"
-            "  - model_id: required string, the exact model identifier from list_models. A LoRA or composition has no inputs of its own: it is refused with how to run it through a base from list_models(source=trained) routes.\n"
             "Returns: model_id, name, prompt_parameter, parameters[] with name, type, label, required, default, allowed_values, range (per item for number arrays), cost_impact, file_kind, model_types, min_items/max_items for arrays and role (lora_models, lora_strengths or composition) when present, and lora_component: the base's LoRA inputs (model_input, scale_input, model_id_input, model_types, model_id_types, min_items, max_items, scale_range, scale_step, scale_default) or null; lora_component_error explains a malformed one. File parameters take Scenario asset ids.\n"
             'Example: {"model_id": "model_example"}.\n'
-            "Prefer this before estimate_cost; do not guess parameter names or supported inputs. No LoRA strength is invented: pass one per LoRA within scale_range, at most 4 decimals, as the native strength fields send. "
-            "A first call for a model whose description is not loaded yet waits up to 30 seconds for it; if it is still loading, call again.\n"
+            "Prefer this before estimate_cost; do not guess parameter names or supported inputs. No LoRA strength is invented: pass one per LoRA within scale_range, at most 4 decimals, as the native strength fields send. A first call for a model whose description is not loaded yet waits up to 30 seconds for it; if it is still loading, call again.\n"
             "Platform equivalent: model_schema_get."
         ),
-        _schema({"model_id": {"type": "string"}}, ["model_id"]),
+        _schema(
+            {
+                "model_id": {
+                    "type": "string",
+                    "description": "The exact model ID from list_models. A LoRA or composition has no inputs of its own: it is refused with how to run it through a base from list_models(source=trained) routes.",
+                }
+            },
+            ["model_id"],
+        ),
         _after_description(model_schema),
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": True,
+        },
+        title="Get a Model Schema",
     ),
     ToolSpec(
         "model_defaults",
         (
             "Read, save or clear the selected credentials and project's trained-model default of the Image or Render Image form, without spending.\n"
-            "Args:\n"
-            "  - action: optional string, get (default), set or clear.\n"
-            "  - lane: image or render_image; required for set and clear, get without it returns both.\n"
-            "  - context_id and expected_revision: required for set and clear, from the latest get of that lane (revision 0 when none was ever saved).\n"
-            "  - base_model_id: required for set, a base from list_models(source=trained) routes.\n"
-            "  - picks: required for set, [{model_id, scale}] with one strength per LoRA (at most 4 decimals; omitted, it starts where the native picker starts it) or one composition without scale.\n"
             "Returns: context_id and lanes[] with lane, revision, default (route, base_model_id, picks) or null, label, available, then reason or waiting, or parameters: the base's LoRA inputs to add to estimate_cost parameters when it runs now; error reports an unreadable stored default, which is kept.\n"
             'Example: {"action": "set", "lane": "image", "context_id": "from-get", "expected_revision": 0, "base_model_id": "model_example", "picks": [{"model_id": "model_lora", "scale": 0.8}]}.\n'
             "set refuses a choice that cannot run in that form now, as the native Save does; a stale revision or a context_id from other credentials or another project is refused. A default is not spending authority: estimate_cost and render quotes price the exact payload again. A form with no explicit choice takes it, as in the native UI; the image lane's estimate_cost uses only the parameters given.\n"
@@ -3935,11 +4935,29 @@ SPECS = (
         ),
         _schema(
             {
-                "action": {"type": "string", "enum": ["get", "set", "clear"]},
-                "lane": {"type": "string", "enum": ["image", "render_image"]},
-                "context_id": {"type": "string"},
-                "expected_revision": {"type": "integer", "minimum": 0},
-                "base_model_id": {"type": "string"},
+                "action": {
+                    "type": "string",
+                    "enum": ["get", "set", "clear"],
+                    "description": "get (default), set or clear.",
+                },
+                "lane": {
+                    "type": "string",
+                    "enum": ["image", "render_image"],
+                    "description": "image or render_image; required for set and clear, get without it returns both.",
+                },
+                "context_id": {
+                    "type": "string",
+                    "description": "Required for set and clear: context_id from the latest get of that lane.",
+                },
+                "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Required for set and clear: revision from the latest get of that lane (0 when none was ever saved).",
+                },
+                "base_model_id": {
+                    "type": "string",
+                    "description": "Required for set: a base from list_models(source=trained) routes.",
+                },
                 "picks": {
                     "type": "array",
                     "maxItems": 16,
@@ -3952,21 +4970,23 @@ SPECS = (
                         "required": ["model_id"],
                         "additionalProperties": False,
                     },
+                    "description": "Required for set: [{model_id, scale}] with one strength per LoRA (at most 4 decimals; omitted, it starts where the native picker starts it), or one composition without scale.",
                 },
             }
         ),
         model_defaults,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
+        title="Trained Model Defaults",
     ),
     ToolSpec(
         "render_form",
         (
             "Inspect or prepare the native Render Image/Video form without submitting generation.\n"
-            "Args:\n"
-            "  - lane: required render_image or render_video.\n"
-            "  - action: inspect (default), configure, prepare or remove.\n"
-            "  - settings: configure edits model_id, look, capture_source (CAMERA/VIEWPORT), force_solid, spark_enabled, first_frame_path, use_first_frame, match_timeline, scalar parameters, style_assets (replaces unmarked styles) and, for render_image, trained: [{model_id, scale}] replacing the form's LoRAs (one strength each, at most 4 decimals; an omitted one starts where the native picker starts it) or composition, checked like a picker choice ([] removes them). Optional parameters accept null to disable them. Choose a model from list_models. Remove references before changing models.\n"
-            "  - role: prepare explicitly captures/uploads scene or uploads the selected first_frame file using the shared reference lifecycle. Repeated preparation refuses an occupied slot. The first_frame file follows upload_reference's rule: one the extension saved or one the user chose in Blender this session; a first_frame_path set through configure is otherwise refused before anything is read or sent.\n"
-            "  - reference_key: remove requires the exact key from a fresh inspection; detaches only that reference and does not cancel its saved upload. Inspect uncertain uploads before preparing another.\n"
             "Returns: current settings, trained_models (LoRAs or a composition chosen in the native picker or with trained, with kind and strength; quotes and generation include them), references with reference_key/upload_id/source_result, first_frame_route, preparation errors, ready_to_estimate and spark_required. Uploaded snapshots remain fixed when capture settings or the scene change. For render_video, first_frame_route gives the first frame's input, label and sent_as: first_frame for the model's own first-frame input, or reference_image with a reason and note when the image becomes image 1 of that input (exclusive: the model says its first frame cannot be combined with reference videos such as the scene clip; no_first_frame_input). It is null when no image input can go with the clip, and for render_image. Requests sending two file inputs whose descriptions say they can't be combined are refused before any quote; settings described that way are not checked. A first frame handed from a saved image (prepare_result_application purpose video_first_frame) keeps an empty first_frame_path and reports source_result: its saved request_id and asset_id, and saved=true while this credential scope still holds that verified download; source_result is null for other references.\n"
             'Example: {"lane":"render_image","action":"configure","settings":{"look":"copper sculpture","capture_source":"CAMERA"}}.\n'
             "Configure, prepare the scene and optional first frame, then inspect until ready. An empty automatic look needs estimate_prompt(action=GENERATE), separate approve_prompt spending approval and result delivery first. Finally use estimate_cost/generate with this lane/model and no parameters. File uploads and captures are explicit; no Python execution is required.\n"
@@ -3974,8 +4994,16 @@ SPECS = (
         ),
         _schema(
             {
-                "lane": {"type": "string", "enum": ["render_image", "render_video"]},
-                "action": {"type": "string", "enum": ["inspect", "configure", "prepare", "remove"]},
+                "lane": {
+                    "type": "string",
+                    "enum": ["render_image", "render_video"],
+                    "description": "render_image or render_video.",
+                },
+                "action": {
+                    "type": "string",
+                    "enum": ["inspect", "configure", "prepare", "remove"],
+                    "description": "inspect (default), configure, prepare or remove.",
+                },
                 "settings": {
                     "type": "object",
                     "properties": {
@@ -4008,22 +5036,33 @@ SPECS = (
                         },
                     },
                     "additionalProperties": False,
+                    "description": "For configure: model_id (from list_models), look, capture_source, force_solid, spark_enabled, first_frame_path, use_first_frame, match_timeline, scalar parameters (null disables an optional one), style_assets (replaces unmarked styles) and, for render_image, trained: [{model_id, scale}] replacing the form's LoRAs (one strength each, at most 4 decimals) or composition ([] removes them). Remove references before changing models.",
                 },
-                "role": {"type": "string", "enum": ["scene", "first_frame"]},
-                "reference_key": {"type": "string"},
+                "role": {
+                    "type": "string",
+                    "enum": ["scene", "first_frame"],
+                    "description": "For prepare: scene captures and uploads the scene; first_frame uploads the selected first-frame file, one the extension saved or the user chose in Blender this session. An occupied slot is refused.",
+                },
+                "reference_key": {
+                    "type": "string",
+                    "description": "For remove: the exact key from a fresh inspection; detaches only that reference and does not cancel its saved upload.",
+                },
             },
             ["lane"],
         ),
         _after_description(render_form),
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
+        title="Render Form",
     ),
     ToolSpec(
         "estimate_cost",
         (
             "Get the exact CU cost with a dry run that spends no credits.\n"
-            "Args:\n"
-            "  - model_id: required string, the model identifier.\n"
-            "  - parameters: optional object, model parameters including Scenario asset ids for file inputs. LoRAs or a composition go in the base model's lora_component inputs from model_schema, one strength per LoRA; they are checked against the listed trained models and rebuilt as the native form builds them, refusing before any request what the form would refuse. Omit for render lanes: prepare render_form first; pricing uses its native scene prompt, uploaded snapshots and trained choice.\n"
-            "  - lane: optional generation lane, default image. Every lane issues a single-use quote_id. Lane panorama accepts only list_models(lane=panorama) models and applies their contract: locked values (a different value is refused), lane defaults when unset, 2:1 sizes and reference rules. A panorama-kind reference must be the asset_id of a saved, downloaded 360 result of this account and project (job_status projection equirectangular, source asset); other asset IDs are refused. Upscale factors are capped for the 32-megapixel World limit: at most 2 for a reference of unknown size, which fits a 2:1 panorama up to 4096 pixels wide, and an upscaled result is not upscaled again. A changed model schema fails closed.\n"
             "Returns: model_id, lane, cu_cost, cu_cost_exact (decimal string), details, mesh_sources (local captured 3D input provenance) and quote_id bound to the lane, model, inputs, scene and credential context.\n"
             'Example: {"model_id": "model_example", "parameters": {"prompt": "a wooden crate"}}.\n'
             "Call before generate and show the cost to the user; an estimate does not authorize spending. Like model_schema, a first call for a model whose description is not loaded yet waits up to 30 seconds for it. Speech-to-text (audio2txt), video-to-text (video2txt) and video-to-motion (video23d) models are experimental: they can be estimated and generated and their results stay in saved jobs, but motion and transcription handling is not accepted. prepare_result_application imports a returned model or media file by file type only.\n"
@@ -4031,118 +5070,174 @@ SPECS = (
         ),
         _schema(
             {
-                "model_id": {"type": "string"},
-                "parameters": {"type": "object"},
-                "lane": {"type": "string", "enum": list(LANES)},
+                "model_id": {"type": "string", "description": "The model ID from list_models."},
+                "parameters": {
+                    "type": "object",
+                    "description": "Model parameters, with Scenario asset IDs for file inputs. LoRAs or a composition go in the base model's lora_component inputs from model_schema, one strength per LoRA; they are checked against the listed trained models and rebuilt as the native form builds them, refusing before any request what the form would refuse. Omit for render lanes: prepare render_form (catalog) first; pricing uses its native scene prompt, uploaded snapshots and trained choice.",
+                },
+                "lane": {
+                    "type": "string",
+                    "enum": list(LANES),
+                    "description": "The generation lane (default image). Every lane issues a single-use quote_id. Lane panorama accepts only list_models(lane=panorama) models and applies their contract: locked values (a different value is refused), lane defaults when unset, 2:1 sizes and reference rules. A panorama-kind reference must be the asset_id of a saved, downloaded 360 result of this account and project (job_status projection equirectangular, source asset); other asset IDs are refused. Upscale factors are capped for the 32-megapixel World limit: at most 2 for a reference of unknown size, which fits a 2:1 panorama up to 4096 pixels wide, and an upscaled result is not upscaled again. A changed model schema fails closed.",
+                },
             },
             ["model_id"],
         ),
         _after_description(estimate_cost),
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
+        title="Estimate a Generation",
     ),  # touches bpy (prefs, catalog): must run on the main thread
     ToolSpec(
         "generate",
         (
             "Submit a generation that spends the user's credits. Every model lane uses durable shared jobs.\n"
-            "Args:\n"
-            "  - lane: required string; image, video, 3d, material, audio, render_image, render_video, edit3d or panorama.\n"
-            "  - model_id: required string, the exact model to run.\n"
-            "  - parameters: optional object, model parameters; file inputs take Scenario asset ids and LoRA inputs follow estimate_cost. Omit for render lanes, which rebuild the current render_form before checking the approved quote.\n"
-            "  - quote_id: required, from estimate_cost with the same lane, model, inputs and scene.\n"
-            "  - approved_cost: required, the exact cu_cost_exact string explicitly approved by the user.\n"
-            "Returns: local_id, status, lane, model_id and note. All model jobs poll and download through the shared session. Only the Image lane imports verified PNG/EXR images automatically into the unchanged origin. Other lanes stop at saved ready results; their scene application remains separate. Panorama results never change a World automatically; use prepare_result_application(purpose=world). Render lanes require explicit render_form uploads and separate Prompt Spark approval when enabled with an empty look. No capture, upload or Spark submission occurs during generate.\n"
+            "Returns: local_id, status, lane, model_id and note. All model jobs poll and download through the shared session. Only the Image lane imports verified PNG/EXR images automatically into the unchanged origin. Other lanes stop at saved ready results; their scene application remains separate. Panorama results never change a World automatically; use prepare_result_application(purpose=world). Render lanes require explicit render_form (catalog) uploads and separate Prompt Spark approval when enabled with an empty look. No capture, upload or Spark submission occurs during generate.\n"
             'Example: {"lane": "image", "model_id": "model_example", "parameters": {"prompt": "a wooden crate"}, "quote_id": "quote_from_estimate", "approved_cost": "1.25"}.\n'
             "Do not call before estimate_cost and explicit spending approval. Do not repeat a timed-out submission. Use prepare_result_application for saved-result imports. Speech-to-text (audio2txt), video-to-text (video2txt) and video-to-motion (video23d) models are experimental: their results stay in saved jobs, but motion and transcription handling is not accepted. prepare_result_application imports a returned model or media file by file type only.\n"
             "Platform equivalent: model_run."
         ),
         _schema(
             {
-                "lane": {"type": "string", "enum": list(LANES)},
-                "quote_id": {"type": "string"},
-                "approved_cost": {"type": "string"},
-                "model_id": {"type": "string"},
+                "lane": {
+                    "type": "string",
+                    "enum": list(LANES),
+                    "description": "The lane estimate_cost quoted: image, video, 3d, material, audio, render_image, render_video, edit3d or panorama.",
+                },
+                "quote_id": {
+                    "type": "string",
+                    "description": "quote_id from estimate_cost with the same lane, model, inputs and scene.",
+                },
+                "approved_cost": {
+                    "type": "string",
+                    "description": "The exact cu_cost_exact string the user explicitly approved, unchanged.",
+                },
+                "model_id": {"type": "string", "description": "The exact model to run."},
                 "parameters": {
                     "type": "object",
-                    "description": "Model parameters; file parameters take Scenario asset ids",
+                    "description": "Model parameters, as sent to estimate_cost; file inputs take Scenario asset IDs. Omit for render lanes, which rebuild the current render_form (catalog).",
                 },
             },
             ["lane", "model_id", "quote_id", "approved_cost"],
         ),
         _after_description(generate),
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
+        title="Generate",
     ),
     ToolSpec(
         "job_status",
         (
-            "Read one local generation's status and cost without spending credits. Active model jobs advance through shared remote polling and verified downloads; restarted jobs remain inspection-only.\n"
-            "Args:\n"
-            "  - job_id: optional string, a Scenario job id or the local_id returned by generate.\n"
-            "  - id: optional string, compatibility alias; provide job_id or id. job_id takes precedence if both are supplied.\n"
-            "Returns: local_id, job_id, status, cu_cost, files, error and kind. Shared jobs also return revision, cu_cost_exact, results (asset_id, name, media_type, size, source, projection, downloaded, file, file_state), file_check_pending, actions, images and mesh_sources. For shared jobs, files lists the local path of every downloaded result of a ready job whose bytes match its saved receipt, in result order, whatever its kind and whether or not it was imported, including after a restart; each result's file is that path or null and file_state is verified, checking (file_check_pending is then true: call again or wait_for_job, which waits for it), missing, changed (partial, a link or other bytes), unavailable (the check could not run, such as a read error, or the file changed while it was hashed; Blender tries again by itself after a growing delay, file_check_pending stays true and wait_for_job does not wait for it), not_downloaded or not_ready. A listed file is never an application approval and never a URL. A result's source is asset, or original when a declared OpenEXR original was saved instead of its preview or a WAV original instead of Scenario's MP3 copy (size unknown); projection is equirectangular only when Scenario declares a 360 image, never inferred. actions name explicit follow-ups that never run automatically: cancel_prepared maps to the cancel_prepared_job tool; refresh, resume, cancel, recover_download, stop_download, retry_receipt and find_cloud_job map to recover_local_job. For a submitting or uncertain submission whose outcome Scenario never confirmed, cloud_lookup describes the read-only cloud history lookup (run once automatically, or again with find_cloud_job) and cloud_candidates lists the jobs it found (job_id, job_type, status, created_at, seconds_after_claim from the saved send time when known, prompt excerpt and cost). A candidate is never proof that it is this request's job: Scenario offers no request identity to match. Show them to the user; only the user links one, in Blender, after a fresh retrieval verifies it, and the job is then polled like any other. use_first_frame offers a downloaded PNG, JPEG or WebP result to prepare_result_application with purpose video_first_frame, camera_background and image_plane offer results to the purposes of the same names, and first_frame reports this session's latest handoff for the job (state bound or failed, scene, input, asset_id, undo_recorded and error), or null. review_step marks a workflow job waiting for a decision: read it with workflow_job_steps and send only the user's explicit choice with decide_workflow_step; it is not a recover_local_job action. Mesh source records describe uploaded snapshots; they do not authorize finding or replacing an object after restart. After a restart, kind comes from the saved lane, else from the saved media types (model until known). Saved workflow jobs also return loop_steps, quote_may_understate and cost_warning: cu_cost_exact stays the approved quote, which may cover only one loop pass when quote_may_understate is true; loop_steps is null when this session did not record the definition's loop count. import_units classifies saved model results without reading files: key (the asset_id for prepare_result_application), format (glb, gltf, fbx, obj, ply, spz or splat), kind (mesh, splat, or ply until its bytes are read), primary (first in display order; the others are alternates), importable (true for every listed format in this release), members (asset_id, role and media_type) and glTF resources; import_findings lists saved files left out with a reason code. model_import summarizes this session's last import of the job (unit, format, members, dropped_references, frame_rate_mismatch and splat: points_total, points_kept, step, axes and spz_extensions, or null for a mesh) and is null after undo history changes; it also gives root (the new group's parent object), target_size_m, scale (the uniform factor applied, 1.0 at the saved size), dimensions_m (the group's world x, y, z size after scaling) and bottom_z_m (the world height of its lowest point), measured on its mesh geometry at the frame of the import in Blender units like scene_summary dimensions (metres at the default unit scale); spz_extensions true means the SPZ may declare other storage axes. Unknown jobs raise ValueError.\n"
-            "Shared jobs also return lane, the submitting model lane saved with the job (null for workflow, Film, cloud-recovered and older jobs; it grants no destination), and the same advisory in-memory projection as the native Jobs views, never persisted. While a known remote job is active, remote_status is its latest validated Scenario status (pending, queued, warming-up, in-progress or finalizing), progress is the reported fraction from 0 to 1 or null when missing or invalid, remote_observed_at is that reading's UTC time and remote_stale is true when automatic polling is not keeping it current (delivery paused, Online Access off, a failed refresh being retried or a refresh overdue). All four are null otherwise. Only in-progress and finalizing fractions measure generation; the native Jobs views show a percentage only for those statuses above 0. Providers may keep progress at 0 until completion, so it is never a time estimate. delivery_paused is true while delivery waits for explicit review or recovery. status_notes lists the information lines the Jobs row shows, never errors: 'Status not refreshed; retrying' while a status read that timed out, lost its connection or got HTTP 408, 429 or 5xx waits to be retried (the wait doubles from 2 seconds up to 60, or follows a longer Retry-After; the eighth failure in a row pauses delivery with an error), 'Cancel not sent; the job keeps running' after a cancel whose status read failed, and 'Cancel not confirmed yet; checking the job's status' after a cancel request whose outcome is unknown; polling continues in every case and never sends the cancel again. delivery_active is true while this Blender session still advances the job by itself (submission, polling, download, a fetch or an automatic image import); prepare no result application while it is true. delivery_offline is true while Blender's Online Access is disabled and holds a step this session would take by itself: status polling, or the download of a finished model or workflow job's results; delivery_active is then false, nothing is sent and the job resumes by itself once the user allows Online Access. It is false for paused, restarted and settled jobs and for finished Prompt Spark, Translate and Blockout jobs, whose text is read without a download. For a failed job, error is the reason Scenario gave (metadata.error, then metadata.hint) as one line of at most 400 characters, with its support error id (error_...) kept for the user to quote: each part is shown only when it is plain text and otherwise reads 'Scenario reported more details that are not shown here.', and when neither is plain text error is 'Scenario reported a failure without a readable reason.' It comes from the retrieval in this session that observed the failure, so a job that failed before a restart reports null.\n"
-            "Workflow jobs also return awaiting_decision, true while the last retrieval in this session showed a waiting user-approval or user-selection step and no decision is being sent (delivery_active is then false), and pending_steps: node_id, type, iteration_index, loop_node_id, depends_on, review_asset_ids (at most 50 of review_asset_total), items (a selection's frozen candidates: asset IDs or texts per item_kind), min, max, actions, blocked, links_complete and review_id, never signed URLs. actions lists the decisions that may be sent. blocked is null, loop (the selection feeds a ForEach loop, a nested workflow or a node type the API reference does not list, which the approved price may not cover), unverified (the links between the workflow's steps could not be read and the workflow contains such a node, so the selection may feed it), unsupported (unreadable candidates or limits) or unidentified (no sendable node ID); loop, unverified and unsupported leave only reject, unidentified leaves none. Step links come from the job and, while a step waits, from the workflow's definition, read once per waiting period; links_complete is false when some links are still unknown, so depends_on and review_asset_ids may be incomplete. reject stops the workflow and is the only workflow cancellation. decision_error reports why the last decision was refused, not sent or is uncertain; never repeat an uncertain decision until the step is shown again. While a step waits, status refreshes every 15 seconds.\n"
+            "Read one local generation's status, cost and results without spending credits. Active model jobs advance through shared remote polling and verified downloads; restarted jobs remain inspection-only.\n"
+            "Returns: local_id, job_id, status, cu_cost, files, error and kind. Shared jobs add revision, cu_cost_exact, lane, results (asset_id, name, media_type, size, source, projection, downloaded, file, file_state), file_check_pending, actions, import_units (key, format, kind, primary, importable (true for every listed format in this release), members), model_import (unit, splat with spz_extensions, root, scale, dimensions_m, bottom_z_m), remote_status, progress, delivery_active, delivery_offline, status_notes, cloud_candidates and first_frame; workflow jobs add awaiting_decision and pending_steps. docs/MCP.md explains each field.\n"
+            "A listed file is never an application approval and never a URL. actions name explicit follow-ups that never run automatically: cancel_prepared maps to cancel_prepared_job (catalog); refresh, resume, cancel, recover_download, stop_download, retry_receipt and find_cloud_job map to recover_local_job. use_first_frame offers a downloaded image to prepare_result_application with purpose video_first_frame; camera_background and image_plane offer results to the purposes of the same names. Prepare no result application while delivery_active is true.\n"
+            "A cloud candidate is never proof that it is this request's job: show candidates to the user, who alone links one in Blender.\n"
+            "review_step marks a workflow job waiting for a decision: read it with workflow_job_steps (catalog) and send only the user's explicit choice with decide_workflow_step (catalog). A step blocked unverified, or links_complete false, means links from the workflow's definition are still unknown. Never repeat an uncertain decision.\n"
+            "Progress is never a time estimate. Unknown jobs raise ValueError.\n"
             'Example: {"job_id": "job_example"}.\n'
-            "Prefer this for one status check; it only knows jobs tracked by this Blender runtime.\n"
             "Platform equivalent: job_get."
         ),
         _schema({**_JOB_REF}),
         job_status,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": True,
+        },
+        title="Job Status",
     ),
     ToolSpec(
         "wait_for_job",
         (
             "Wait for a generation while Blender remains responsive. Shared jobs return when delivery finishes, pauses for review, a workflow waits for a decision, is held by disabled Online Access, or the wait expires; a ready job, restarted or not, first waits for the check of its saved result files (file_check_pending). Restarted shared jobs remain inspection-only until explicitly resumed. Prototype records return a local snapshot immediately with scoped recovery guidance.\n"
-            "Args:\n"
-            "  - job_id: optional string, a Scenario job id or local_id returned by generate.\n"
-            "  - id: optional string, compatibility alias; provide job_id or id. job_id takes precedence.\n"
-            "  - timeout: optional finite number of seconds from 0 to 170, default 45 so the answer arrives before the 60-second tool limit many MCP clients apply; pass more only when the client waits longer.\n"
             "Returns: shared jobs return the job_status fields, including lane, remote_status, progress, remote_observed_at, remote_stale, delivery_active and delivery_offline, when delivery finishes, pauses for review (delivery_paused true), a workflow step waits for a decision (awaiting_decision true, returned at once), is held by disabled Online Access (delivery_offline true, returned at once) or the wait expires. delivery_active true means the wait expired, including while an automatic image import is pending in ready or applying; call again. With delivery_offline true, do not call again until the user allows Online Access. Prototype records return local_id, job_id, status, progress, cu_cost, files, error and kind, with a recovery note while unfinished.\n"
             'Example: {"job_id": "job_example", "timeout": 30}.\n'
             "Prefer job_status for a quick check. Waiting runs off the main thread; it does not cancel, retry or submit generation. Context changes require a fresh status query.\n"
             "Platform equivalent: jobs_wait."
         ),
-        _schema({**_JOB_REF, "timeout": {"type": "number", "minimum": 0, "maximum": 170}}),
+        _schema(
+            {
+                **_JOB_REF,
+                "timeout": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 170,
+                    "description": "Seconds to wait, 0 to 170 (default 45, so the answer arrives before the 60-second limit many MCP clients apply); pass more only when the client waits longer.",
+                },
+            }
+        ),
         wait_for_job,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": True,
+        },
+        title="Wait for a Job",
     ),  # touches bpy (paths, manager): main thread
     ToolSpec(
         "recover_cloud_job",
         (
             "Read one completed cloud model job into the selected credential-scoped saved jobs.\n"
-            "Args:\n"
-            "  - job_id: required string, the exact remote job ID from list_generations.\n"
-            "  - model_id: required string, that row's model ID, verified against the fresh SDK response.\n"
             "Returns: context_id, request_id, job_id, revision, state, source and note. Existing saved records are preserved; repeated reads do not duplicate them. No local quote is invented and this never submits generation, downloads media or changes the scene.\n"
             'Example: {"job_id": "job_example", "model_id": "model_example"}.\n'
             "Inspect list_local_jobs next. Use recover_local_job to resume downloads, then prepare_result_application and explicit destination approval. Failed reads may be retried; uncertain generation submissions must not be repeated.\n"
             "Platform equivalent: job_get followed by local recovery storage."
         ),
         _schema(
-            {"job_id": {"type": "string"}, "model_id": {"type": "string"}}, ["job_id", "model_id"]
+            {
+                "job_id": {
+                    "type": "string",
+                    "description": "The exact remote job ID from list_generations.",
+                },
+                "model_id": {
+                    "type": "string",
+                    "description": "That row's model ID, verified against the fresh SDK response.",
+                },
+            },
+            ["job_id", "model_id"],
         ),
         recover_cloud_job,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
+        title="Recover a Cloud Job",
     ),
     ToolSpec(
         "import_result",
         (
             "Reject direct cached-file import and explain the required saved-result approval flow.\n"
-            "Args:\n"
-            "  - job_id: optional string, a Scenario job id or local_id returned by generate.\n"
-            "  - id: optional string, compatibility alias; provide job_id or id. job_id takes precedence.\n"
             "Returns: an error directing the caller to explicit destination approval; no scene mutation.\n"
             'Example: {"job_id": "job_example"}.\n'
-            "Use recover_cloud_job for a completed cloud row that is not yet saved. For saved jobs, use prepare_result_application and approve its exact destination. Cached prototype files cannot authorize application.\n"
+            "Use recover_cloud_job (catalog) for a completed cloud row that is not yet saved. For saved jobs, use prepare_result_application and approve its exact destination. Cached prototype files cannot authorize application.\n"
             "No platform equivalent."
         ),
         _schema({**_JOB_REF}),
         import_result,
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+        title="Import a Result (Redirect)",
     ),
     ToolSpec(
         "capture_reference",
         (
             "Capture a viewport/camera still or clip, or export selected meshes, and upload the snapshot as a Scenario reference asset.\n"
-            "Args:\n"
-            "  - source: optional string, VIEWPORT (default), CAMERA, VIEWPORT_CLIP, CAMERA_CLIP or MESH.\n"
             "Returns: context_id and reference_id; poll reference_upload_status until imported to obtain asset_id for a model or workflow file parameter. Captures use private temporary storage cleaned after staging.\n"
             'Example: {"source": "CAMERA"}.\n'
             "Stills/clips are 1280 pixels on the long side, shaped like the camera's render frame for CAMERA sources and like the 3D viewport for VIEWPORT sources, and require an interactive Blender window with a 3D viewport. Clips use the preview range when enabled, otherwise the scene frame range, without audio or implicit duration padding. MESH exports the selected meshes as one GLB and also works in background mode. This sends scene content to Scenario; use it only for an authorized reference upload.\n"
@@ -4153,19 +5248,23 @@ SPECS = (
                 "source": {
                     "type": "string",
                     "enum": ["VIEWPORT", "CAMERA", "VIEWPORT_CLIP", "CAMERA_CLIP", "MESH"],
+                    "description": "VIEWPORT (default), CAMERA, VIEWPORT_CLIP, CAMERA_CLIP or MESH.",
                 }
             }
         ),
         capture_reference,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
+        title="Capture a Scene Reference",
     ),
     ToolSpec(
         "list_generations",
         (
             "List recent cloud generations using this Blender runtime's loaded history.\n"
-            "Args:\n"
-            "  - limit: optional integer, default 20, maximum number of rows to return.\n"
-            "  - older: optional boolean, load the next older cloud page when older_page is true, or retry a failed older read; then poll without older. more_loaded counts loaded rows beyond limit. A failed older read keeps the loaded rows and returns older_error; retry it with older, or use refresh when the note reports a repeated cursor.\n"
-            "  - refresh: optional boolean, request a new cloud page or retry a failed read; then poll without refresh.\n"
             "Returns: generations[] with job_id, kind (image, video, 3d, material, audio, workflow or unknown), model_id, prompt, status, cu_cost, cost_unavailable, workflow_id, workflow_job_id, empty local_files and local_request_ids. kind is workflow for a workflow run; otherwise it comes from local job records and their saved result media types, else the loaded model catalog; unknown means neither describes the row yet, never an image. cu_cost is billing.cuCost plus cuCostDetails add-ons; a workflow run (kind=workflow) reports its own charge plus its steps' charges, or cu_cost null with cost_unavailable true when a step could not be read. Any row with malformed billing also reports cu_cost null and cost_unavailable true. Rows with workflow_job_id are steps of that run; its cu_cost, once not null, already includes them. Matching scoped saved jobs expose request IDs; inspect list_local_jobs and use explicit result approval. Use recover_cloud_job for unsaved completed model jobs. The first call may return an empty list and a note while history loads; call again after loading.\n"
             'Example: {"limit": 10}.\n'
             "Prefer job_status for a tracked active generation; this is not a fresh platform-wide history query on every call.\n"
@@ -4173,12 +5272,24 @@ SPECS = (
         ),
         _schema(
             {
-                "limit": {"type": "integer"},
-                "older": {"type": "boolean"},
-                "refresh": {"type": "boolean"},
+                "limit": {"type": "integer", "description": "Rows to return (default 20)."},
+                "older": {
+                    "type": "boolean",
+                    "description": "Load the next older cloud page when older_page is true, or retry a failed older read; then poll without older.",
+                },
+                "refresh": {
+                    "type": "boolean",
+                    "description": "Request a new cloud page or retry a failed read; then poll without refresh.",
+                },
             }
         ),
         list_generations,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": True,
+        },
+        title="List Generations",
     ),
 )

@@ -10,7 +10,7 @@ import sys
 import bpy
 
 from .. import __version__
-from ..mcp import client_setup, protocol
+from ..mcp import catalog, client_setup, protocol
 from ..mcp.cli import CLI_COMMAND, cli_banner
 from ..mcp.server import McpServer
 from . import runtime, usage
@@ -26,7 +26,7 @@ def build_registry():
     registry = protocol.Registry()
     for spec in tools_blender.SPECS + tools_scenario.SPECS:
         registry.add(spec)
-    return registry
+    return catalog.install(registry)
 
 
 def status():

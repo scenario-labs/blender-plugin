@@ -159,15 +159,19 @@ class McpContractTests(unittest.TestCase):
 
             listed = post("/mcp", "tools/list")["tools"]
             every = post("/mcp?toolsets=full", "tools/list")["tools"]
-            shown = {tool["name"] for tool in listed}
-            served = {
-                "instructions": post("/mcp", "initialize")["instructions"],
-                "tools": listed + [tool for tool in every if tool["name"] not in shown],
-            }
             # The unit tests write this snapshot from the tool sources; the installed server
-            # sends exactly the same tools, so CI's mcp-check covers what agents receive.
+            # sends exactly the same tools, so CI's mcp-check covers what agents receive. Each
+            # listing is compared on its own, so neither can make up for the other.
             snapshot = json.loads((ROOT / "tests/mcp/tools.json").read_text(encoding="utf-8"))
-            self.assertEqual(served, snapshot)
+            core = [tool for tool in snapshot["tools"] if "_meta" not in tool]
+            self.assertEqual(listed, snapshot["tools"][: len(core)])
+            self.assertEqual(listed, core)
+            self.assertEqual(len(every), len(snapshot["tools"]))
+            self.assertEqual(
+                {tool["name"]: tool for tool in every},
+                {tool["name"]: tool for tool in snapshot["tools"]},
+            )
+            self.assertEqual(post("/mcp", "initialize")["instructions"], snapshot["instructions"])
             for tool in every:
                 if tool["name"] in {"job_status", "wait_for_job", "import_result"}:
                     self.assertLessEqual({"job_id", "id"}, set(tool["inputSchema"]["properties"]))

@@ -51,10 +51,15 @@ def test_committed_snapshot_matches_the_served_tools():
 
 
 def test_snapshot_lists_the_default_listing_first_then_the_catalog_only_tools():
+    modules = (protocol, catalog)
     snapshot = json.loads(SNAPSHOT.read_text(encoding="utf-8"))
     hidden = [tool for tool in snapshot["tools"] if "_meta" in tool]
     listed = snapshot["tools"][: len(snapshot["tools"]) - len(hidden)]
-    assert [tool["name"] for tool in listed] == [
-        tool["name"] for tool in sizer.listing(modules=(protocol, catalog))
-    ]
+    # Each listing is compared on its own, so neither can make up for the other.
+    assert listed == sizer.listing(modules=modules)
+    every = sizer.listing(full=True, modules=modules)
+    assert len(every) == len(snapshot["tools"])
+    assert {tool["name"]: tool for tool in every} == {
+        tool["name"]: tool for tool in snapshot["tools"]
+    }
     assert all(tool["_meta"] == protocol.LISTING_META for tool in hidden)

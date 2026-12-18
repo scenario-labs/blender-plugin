@@ -23,11 +23,13 @@ program holds that port the server stays stopped and the panel names the port, s
 the one shown in Scenario > Agents (MCP). Scene tools run on Blender's main thread.
 Every tool and parameter here comes from the extension's tool reference,
 [docs/MCP.md](https://github.com/scenario-labs/blender-plugin/blob/main/docs/MCP.md); `tools/list`
-carries each tool's full guidance. Local names are verb-first (`list_models`, `job_status`) and
-never interchangeable with the hosted server's (`models_list`, `model_run`, `jobs_wait`). Training,
-collection rename or deletion, workflow authoring and usage stay on mcp.scenario.com: see the
-`scenario` skill, and connect both servers when a task needs both. Modeling, sculpting, rigging or
-shading through bpy is the `scenario-blender-expert` skill's work; exporting for an engine is
+carries each listed tool's full guidance. It lists the most used tools: find the others, such as
+`render_form`, Film, Blockout and asset organization, with `blender_tools_search` and run them with
+the `blender_tool_execute_<lane>` it names. Local names are verb-first (`list_models`, `job_status`)
+and never interchangeable with the hosted server's (`models_list`, `model_run`, `jobs_wait`).
+Training, collection rename or deletion, workflow authoring and usage stay on mcp.scenario.com: see
+the `scenario` skill, and connect both servers when a task needs both. Modeling, sculpting, rigging
+or shading through bpy is the `scenario-blender-expert` skill's work; exporting for an engine is
 `scenario-blender-export`'s. Those two and scenario-blender-blockout are expert tools that install
 locally, so `skill_get` cannot fetch them: ask the user to install a missing one; unattended,
 proceed without it and flag the gap. If a sibling skill named here is missing from your available

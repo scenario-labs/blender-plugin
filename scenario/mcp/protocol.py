@@ -14,6 +14,8 @@ _EXTENSION_PACKAGE = __name__.rsplit(".", 2)[0]
 _RAISE_VARARGS = dis.opmap["RAISE_VARARGS"]
 
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
+# scenario-mcp's marker for a tool served only through the catalog (see catalog.py).
+LISTING_META = {"scenario.com/listing": "catalog"}
 PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL_ERROR, TOOL_TIMEOUT = (
     -32700,
     -32600,
@@ -32,7 +34,12 @@ INSTRUCTIONS = (
     "never repeat an unconfirmed change. "
     "Decide waiting workflow steps (workflow_job_steps, decide_workflow_step) only with the user's explicit choice. "
     "For other platform-wide work (collection rename or deletion, training, workflow authoring, usage) "
-    "use the mcp.scenario.com server when it is connected."
+    "use the mcp.scenario.com server when it is connected. "
+    "tools/list shows the most used tools; the others (asset organization, workflow steps, saved uploads, "
+    "prompt and Blockout jobs, model defaults, Film and more) are in the tool catalog: list them with "
+    "blender_tools_list, get a tool's schema with blender_tools_search and run it with "
+    "blender_tool_execute_read, blender_tool_execute_write or blender_tool_execute_delete, as its lane says. "
+    "Reconnecting with ?toolsets=full on the /mcp URL lists every tool."
 )
 
 
@@ -51,6 +58,14 @@ class DeferredTool:
     finish: object
 
 
+@dataclass(frozen=True)
+class Dispatch:
+    """A catalog executor's request to run another tool exactly as a direct call runs it."""
+
+    spec: object
+    arguments: dict
+
+
 @dataclass
 class ToolSpec:
     name: str
@@ -59,14 +74,21 @@ class ToolSpec:
     handler: object
     annotations: dict = field(default_factory=dict)
     offthread: bool = False  # True: safe to run on the HTTP thread (network only, no bpy)
+    title: str = ""
 
 
 class Registry:
+    """Registered tools in listing order. `listed` names the tools a default tools/list sends;
+    None lists every tool. The others are catalog-only and carry LISTING_META."""
+
     def __init__(self):
         self._tools = {}
+        self.listed = None
 
-    def add(self, spec):
+    def add(self, spec, *, first=False):
         self._tools[spec.name] = spec
+        if first:
+            self._tools = {spec.name: spec, **self._tools}
         return spec
 
     def get(self, name):
@@ -75,16 +97,28 @@ class Registry:
     def names(self):
         return list(self._tools)
 
-    def list_payload(self):
+    def specs(self):
+        return list(self._tools.values())
+
+    def is_listed(self, name):
+        return self.listed is None or name in self.listed
+
+    def list_payload(self, full=False):
+        """The tools/list entries: the listed tools, or with `full` every tool."""
         out = []
         for spec in self._tools.values():
-            item = {
-                "name": spec.name,
-                "description": spec.description,
-                "inputSchema": spec.input_schema,
-            }
+            listed = self.is_listed(spec.name)
+            if not (listed or full):
+                continue
+            item = {"name": spec.name}
+            if spec.title:
+                item["title"] = spec.title
+            item["description"] = spec.description
+            item["inputSchema"] = spec.input_schema
             if spec.annotations:
                 item["annotations"] = spec.annotations
+            if not listed:
+                item["_meta"] = dict(LISTING_META)
             out.append(item)
         return out
 
@@ -194,8 +228,31 @@ def _observe(observer, event, *args):
         log.debug("MCP observer failed", exc_info=True)
 
 
-def handle_message(message, registry, server_info, executor=None, observer=None):
+def _run(spec, arguments, executor):
+    """Check a call's arguments and run it on the thread its tool needs."""
+    arguments = _check_arguments(spec, arguments)
+    if executor is not None and not spec.offthread:
+        value = executor(spec.handler, arguments)
+    else:
+        value = spec.handler(arguments)
+    # A finish may hand more work back, such as a quote after the model
+    # description it waited for; each step returns to the main thread.
+    while isinstance(value, DeferredTool):
+        deferred = value
+        completed = deferred.run()
+        value = (
+            executor(deferred.finish, completed)
+            if executor is not None
+            else deferred.finish(completed)
+        )
+    return value
+
+
+def handle_message(message, registry, server_info, executor=None, observer=None, full=False):
     """Answer one JSON-RPC message; `observer` optionally sees connections and tool calls.
+
+    `full` lists every tool in tools/list (?toolsets=full); by default catalog-only tools are
+    left out and reached through the catalog's executors.
 
     The observer's `client_connected(client_info)` receives an initialize request's
     clientInfo as sent. Its `tool_called(name, outcome, duration_ms)` receives each call
@@ -232,7 +289,7 @@ def handle_message(message, registry, server_info, executor=None, observer=None)
     if method == "ping":
         return _result(msg_id, {})
     if method == "tools/list":
-        return _result(msg_id, {"tools": registry.list_payload()})
+        return _result(msg_id, {"tools": registry.list_payload(full)})
     if method == "tools/call":
         name = params.get("name")
         spec = registry.get(name) if isinstance(name, str) else None
@@ -241,21 +298,9 @@ def handle_message(message, registry, server_info, executor=None, observer=None)
         arguments = params.get("arguments") or {}
         started = time.monotonic()
         try:
-            arguments = _check_arguments(spec, arguments)
-            if executor is not None and not spec.offthread:
-                value = executor(spec.handler, arguments)
-            else:
-                value = spec.handler(arguments)
-            # A finish may hand more work back, such as a quote after the model
-            # description it waited for; each step returns to the main thread.
-            while isinstance(value, DeferredTool):
-                deferred = value
-                completed = deferred.run()
-                value = (
-                    executor(deferred.finish, completed)
-                    if executor is not None
-                    else deferred.finish(completed)
-                )
+            value = _run(spec, arguments, executor)
+            if isinstance(value, Dispatch):
+                value = _run(value.spec, value.arguments, executor)
         except ToolTimeout as err:
             _observe(observer, "tool_called", spec.name, "timeout", _elapsed_ms(started))
             return _error(msg_id, TOOL_TIMEOUT, f"Tool timeout: {err}")
@@ -267,6 +312,10 @@ def handle_message(message, registry, server_info, executor=None, observer=None)
         _observe(observer, "tool_called", spec.name, "ok", _elapsed_ms(started))
         return _result(msg_id, {"content": content})
     return _error(msg_id, METHOD_NOT_FOUND, f"Method not found: {method}")
+
+
+def invalid_toolsets():
+    return _error(None, INVALID_PARAMS, "Invalid toolsets: use core (default) or full")
 
 
 def parse_body(raw):

@@ -64,6 +64,8 @@ jobs:
     uses: ./.github/workflows/blender-baseline.yml
   knowledge:
     uses: ./.github/workflows/knowledge.yml
+  mcp:
+    uses: ./.github/workflows/mcp-check.yml
   agents:
     uses: ./.github/workflows/agent-skills.yml
   site:
@@ -72,7 +74,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, lint, unit, sdk, blender, knowledge, agents, site]
+    needs: [changes, lint, unit, sdk, blender, knowledge, mcp, agents, site]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -84,6 +86,7 @@ jobs:
           SDK_RESULT: ${{ needs.sdk.result }}
           BLENDER_RESULT: ${{ needs.blender.result }}
           KNOWLEDGE_RESULT: ${{ needs.knowledge.result }}
+          MCP_RESULT: ${{ needs.mcp.result }}
           AGENTS_RESULT: ${{ needs.agents.result }}
           SITE_RESULT: ${{ needs.site.result }}
           NATIVE_CHANGES: ${{ needs.changes.outputs.native }}
@@ -95,7 +98,7 @@ jobs:
             blender=success
           fi
           for result in "$CHANGES_RESULT" "$LINT_RESULT" "$UNIT_RESULT" \
-              "$SDK_RESULT" "$blender" "$KNOWLEDGE_RESULT" "$AGENTS_RESULT" \
+              "$SDK_RESULT" "$blender" "$KNOWLEDGE_RESULT" "$MCP_RESULT" "$AGENTS_RESULT" \
               "$SITE_RESULT"; do
             if [ "$result" != success ]; then
               echo "A required CI workload did not succeed: $result"

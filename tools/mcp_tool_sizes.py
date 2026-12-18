@@ -5,15 +5,20 @@
 The entries are rebuilt with the same AST parser as `make mcp-docs`. A schema
 value computed at import time, such as an enum built from a constant, is
 resolved from the literal it names in source, so it counts at its real size.
-The JSON report feeds the pull request size comment; `--base-root` adds the
-baseline measured from a checkout of the pull request's base.
+The listing is what the checkout's own protocol and catalog modules (no bpy)
+send for those entries. The JSON report feeds the pull request size comment;
+`--base-root` adds the baseline measured from a checkout of the pull request's
+base.
 """
 
 import argparse
 import ast
+import dataclasses
+import importlib
 import importlib.util
 import json
 import re
+import sys
 from pathlib import Path
 from unittest.mock import patch
 
@@ -21,11 +26,12 @@ ROOT = Path(__file__).resolve().parents[1]
 # Claude Code shows the model at most this many characters of a tool description.
 DESCRIPTION_CUT = 2048
 MEASUREMENT = (
-    "tools/list entries rebuilt from source and serialized as the server sends them "
-    "(json.dumps, UTF-8), without the JSON-RPC envelope. estimated_tokens is bytes / 4, "
-    "rounded, not a tokenizer result. model_visible_bytes counts name, description and "
-    "inputSchema only, what Claude Code shows the model. headroom is 2048 minus each "
-    "description's UTF-16 length; Claude Code cuts descriptions at 2048."
+    "Default tools/list entries rebuilt from source and serialized as the server sends them "
+    "(json.dumps, UTF-8), without the JSON-RPC envelope; catalog-only tools are not sent. "
+    "estimated_tokens is bytes / 4, rounded, not a tokenizer result. model_visible_bytes "
+    "counts name, description and inputSchema only, what Claude Code shows the model. "
+    "headroom covers every tool, catalog-only ones included: 2048 minus each description's "
+    "UTF-16 length; Claude Code cuts descriptions at 2048."
 )
 
 
@@ -115,8 +121,10 @@ def payload(root=ROOT):
         with patch.object(generator, "_value", value):
             tools = generator.parse_specs(path)
         for tool in tools:
-            entry = {
-                "name": tool["name"],
+            entry = {"name": tool["name"]}
+            if tool.get("title"):
+                entry["title"] = tool["title"]
+            entry |= {
                 "description": tool["description"],
                 "inputSchema": {
                     "type": "object",
@@ -130,18 +138,71 @@ def payload(root=ROOT):
     return entries
 
 
+def _server_modules(root):
+    """The protocol and catalog modules of the checkout at `root`; catalog is None before it."""
+    package = f"mcp_server_{abs(hash(str(root)))}"
+    if package not in sys.modules:
+        directory = root / "scenario/mcp"
+        spec = importlib.util.spec_from_file_location(
+            package, directory / "__init__.py", submodule_search_locations=[str(directory)]
+        )
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[package] = module
+        spec.loader.exec_module(module)
+    protocol = importlib.import_module(f"{package}.protocol")
+    has_catalog = (root / "scenario/mcp/catalog.py").is_file()
+    return protocol, importlib.import_module(f"{package}.catalog") if has_catalog else None
+
+
+def server(root=ROOT, modules=None):
+    """The checkout's protocol module and its tool registry, catalog installed when it has one.
+
+    `modules` passes the (protocol, catalog) modules to build with, such as the imported package.
+    """
+    protocol, catalog = modules or _server_modules(root)
+    fields = {field.name for field in dataclasses.fields(protocol.ToolSpec)}
+    registry = protocol.Registry()
+    for entry in payload(root):
+        extra = {"title": entry["title"]} if "title" in entry and "title" in fields else {}
+        registry.add(
+            protocol.ToolSpec(
+                entry["name"],
+                entry["description"],
+                entry["inputSchema"],
+                None,
+                entry.get("annotations", {}),
+                **extra,
+            )
+        )
+    return protocol, catalog.install(registry) if catalog else registry
+
+
+def listing(root=ROOT, full=False, modules=None):
+    """tools/list as the checkout's server sends it: by default the listed tools only."""
+    protocol, registry = server(root, modules)
+    request = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    if (
+        full and getattr(registry, "listed", None) is not None
+    ):  # A checkout without a catalog lists all.
+        response = protocol.handle_message(request, registry, {}, full=True)
+    else:
+        response = protocol.handle_message(request, registry, {})
+    return response["result"]["tools"]
+
+
 def _bytes(value):
     return len(json.dumps(value).encode("utf-8"))
 
 
-def measure(entries):
-    """Sizes of one tools/list payload and each description's headroom, tightest first."""
+def measure(entries, every=None):
+    """Sizes of one tools/list payload and the headroom of each description in `every` (default
+    the payload's), tightest first."""
     size = _bytes(entries)
     visible = [
         {key: entry[key] for key in ("name", "description", "inputSchema")} for entry in entries
     ]
     headroom = []
-    for entry in entries:
+    for entry in every or entries:
         chars = len(entry["description"].encode("utf-16-le")) // 2
         headroom.append(
             {"name": entry["name"], "chars": chars, "headroom": DESCRIPTION_CUT - chars}
@@ -160,8 +221,10 @@ def report(base_root=None, base_ref=None):
     return {
         "version": 1,
         "base_ref": base_ref,
-        "current": measure(payload()),
-        "baseline": measure(payload(base_root)) if base_root else None,
+        "current": measure(listing(), listing(full=True)),
+        "baseline": (
+            measure(listing(base_root), listing(base_root, full=True)) if base_root else None
+        ),
         "measurement": MEASUREMENT,
     }
 

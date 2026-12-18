@@ -827,14 +827,6 @@ SPECS = (
         "scene_summary",
         (
             "Inspect the open Blender scene before choosing a scene operation; large scenes come back in pages.\n"
-            "Args:\n"
-            "  - limit: optional integer from 1 to 500, objects per call (default 100).\n"
-            "  - offset: optional nonnegative integer (default 0); pass the previous next_offset to continue.\n"
-            "  - types: optional array of object types such as MESH, CAMERA, LIGHT, EMPTY or ARMATURE.\n"
-            "  - collection: optional exact collection name; objects in it and its child collections.\n"
-            "  - name_contains: optional text matched against object names, ignoring case.\n"
-            "  - selected_only: optional boolean.\n"
-            "  - fields: optional array of per-object fields from type, location, dimensions, parent, collections, materials and hidden (default all); name is always returned, alone for an empty array.\n"
             "Returns: file, scene_object_count, total matching objects, offset, next_offset (null on the last page), objects[] (name plus the chosen fields), active, selected (first 50) with selected_count, cameras (first 50) with camera_count, scene_camera, frame_range, frame_current, fps, resolution, unit_system, cursor and blender version. A partial page adds a note naming the next offset; an unknown type, field or collection raises ValueError.\n"
             'Example: {"types": ["MESH"], "fields": ["location", "dimensions"], "limit": 50}.\n'
             "Prefer object_detail for one object's geometry or modifiers; this does not return mesh vertex data.\n"
@@ -842,42 +834,78 @@ SPECS = (
         ),
         _schema(
             {
-                "limit": {"type": "integer", "minimum": 1, "maximum": SUMMARY_MAX_LIMIT},
-                "offset": {"type": "integer", "minimum": 0},
-                "types": {"type": "array", "items": {"type": "string"}},
-                "collection": {"type": "string"},
-                "name_contains": {"type": "string"},
-                "selected_only": {"type": "boolean"},
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": SUMMARY_MAX_LIMIT,
+                    "description": "Objects per call, 1 to 500 (default 100).",
+                },
+                "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Objects to skip (default 0); pass the previous next_offset to continue.",
+                },
+                "types": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Object types to keep, such as MESH, CAMERA, LIGHT, EMPTY or ARMATURE.",
+                },
+                "collection": {
+                    "type": "string",
+                    "description": "Exact collection name; keeps objects in it and its child collections.",
+                },
+                "name_contains": {
+                    "type": "string",
+                    "description": "Text matched against object names, ignoring case.",
+                },
+                "selected_only": {"type": "boolean", "description": "Keep only selected objects."},
                 "fields": {
                     "type": "array",
                     "items": {"type": "string", "enum": list(OBJECT_FIELDS)},
+                    "description": "Per-object fields to return (default all); name is always returned, alone for an empty array.",
                 },
             }
         ),
         scene_summary,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+        title="Summarize the Scene",
     ),
     ToolSpec(
         "object_detail",
         (
             "Inspect one named Blender object's transform, geometry summary and custom properties.\n"
-            "Args:\n"
-            "  - name: required string, exact object name.\n"
             "Returns: name, type, location, rotation_euler, scale, dimensions, parent, modifiers and custom_properties. Meshes also return vertices, faces, uv_layers and materials; cameras return lens_mm, sensor_width and clip. An unknown name raises ValueError.\n"
             'Example: {"name": "Cube"}.\n'
             "Prefer scene_summary to discover names first; this does not change the object.\n"
             "No platform equivalent."
         ),
-        _schema({"name": {"type": "string"}}, ["name"]),
+        _schema(
+            {
+                "name": {
+                    "type": "string",
+                    "description": "Exact object name, as scene_summary returns it.",
+                }
+            },
+            ["name"],
+        ),
         object_detail,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+        title="Inspect an Object",
     ),
     ToolSpec(
         "execute_python",
         (
             "Run arbitrary Python with bpy on Blender's main thread, only when explicitly enabled in preferences.\n"
-            "Args:\n"
-            "  - code: required string, Python source; bpy and a result dict are preloaded.\n"
             "Returns: result, stdout and stderr; failures also include error. A result over 50,000 characters of JSON comes back as its size and a preview; stdout and stderr keep their last 20,000 characters. Disabled by default unless the user enables Allow connected agents to run Python. Common quit, factory-reset, preference-reload and file-deletion call spellings are blocked; this is not a security sandbox.\n"
             'Example: {"code": "result[\'objects\'] = len(bpy.data.objects)"}.\n'
             "Check blender_api_help first and prefer specific tools instead of arbitrary code.\n"
@@ -887,68 +915,101 @@ SPECS = (
             {
                 "code": {
                     "type": "string",
-                    "description": "Python source. bpy and result = {} are preloaded.",
+                    "description": "Python source; bpy and a result dict are preloaded.",
                 }
             },
             ["code"],
         ),
         execute_python,
-        {"destructiveHint": True},
+        {
+            "readOnlyHint": False,
+            "destructiveHint": True,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
+        title="Run Python in Blender",
     ),
     ToolSpec(
         "select_objects",
         (
             "Replace the selection in the current view layer with the named Blender objects.\n"
-            "Args:\n"
-            "  - names: required array of strings, object names to select; an empty array clears selection.\n"
             "Returns: selected and missing name lists. A matching object becomes active; do not rely on array order to choose it.\n"
             'Example: {"names": ["Cube"]}.\n'
             "Prefer scene_summary to verify names and the existing selection before changing it.\n"
             "No platform equivalent."
         ),
-        _schema({"names": {"type": "array", "items": {"type": "string"}}}, ["names"]),
+        _schema(
+            {
+                "names": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Object names to select; an empty array clears the selection.",
+                }
+            },
+            ["names"],
+        ),
         select_objects,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+        title="Select Objects",
     ),
     ToolSpec(
         "set_frame",
         (
             "Move Blender's timeline to a frame and evaluate the scene there.\n"
-            "Args:\n"
-            "  - frame: required integer, the desired frame number.\n"
             "Returns: frame_current, the scene's resulting frame.\n"
             'Example: {"frame": 42}.\n'
             "Prefer scene_summary to check the frame range first; this changes the current scene state and may invalidate a pending generation estimate.\n"
             "No platform equivalent."
         ),
-        _schema({"frame": {"type": "integer"}}, ["frame"]),
+        _schema(
+            {"frame": {"type": "integer", "description": "The frame number to move to."}}, ["frame"]
+        ),
         set_frame,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+        title="Set the Current Frame",
     ),
     ToolSpec(
         "screenshot_viewport",
         (
             "Capture the largest visible 3D viewport as a PNG image, including its UI overlays.\n"
-            "Args:\n"
-            "  - max_size: optional integer from 64 to 4096, the longest side in pixels (default 1280); larger captures are scaled down.\n"
             "Returns: PNG image content for the MCP client, not a permanent file path.\n"
             'Example: {"max_size": 1024}.\n'
             "Do not use in background mode or without a 3D viewport: it raises RuntimeError. Prefer render_still for a camera or viewport still at a chosen size. Temporary capture files are cleaned up.\n"
             "No platform equivalent."
         ),
-        _schema({"max_size": {"type": "integer", "minimum": 64, "maximum": IMAGE_MAX_SIZE}}),
+        _schema(
+            {
+                "max_size": {
+                    "type": "integer",
+                    "minimum": 64,
+                    "maximum": IMAGE_MAX_SIZE,
+                    "description": "Longest side in pixels, 64 to 4096 (default 1280); larger captures are scaled down.",
+                }
+            }
+        ),
         screenshot_viewport,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+        title="Screenshot the Viewport",
     ),
     ToolSpec(
         "camera_path",
         (
             "Build an animated scene camera from a preset, description or explicit waypoints for Render Video.\n"
-            "Args:\n"
-            "  - preset: optional string from shot_plan.PRESETS or PRESET_ALIASES, such as orbit or push_in.\n"
-            "  - description: optional free text, such as slow orbit, 8 s, 35mm; parsed values override preset, duration and focal.\n"
-            "  - duration: optional number of seconds.\n"
-            "  - focal: optional number of millimetres.\n"
-            "  - aim_at_subject: optional boolean.\n"
-            "  - waypoints: optional array of objects, each requiring position [x, y, z]; rotation_euler [x, y, z], focal and hold are optional. Explicit waypoints replace existing markers.\n"
             "Returns: camera, keyframes, frame_start, frame_end, preset, duration, focal, markers and note.\n"
             'Example: {"preset": "orbit", "duration": 8, "focal": 35}.\n'
             "Prefer scene_summary first; this changes the scene camera and animation, it does not generate a cloud video.\n"
@@ -956,11 +1017,20 @@ SPECS = (
         ),
         _schema(
             {
-                "preset": {"type": "string"},
-                "duration": {"type": "number", "description": "seconds"},
-                "focal": {"type": "number", "description": "mm"},
-                "aim_at_subject": {"type": "boolean"},
-                "description": {"type": "string", "description": "e.g. 'slow orbit, 8 s, 35mm'"},
+                "preset": {
+                    "type": "string",
+                    "description": "A shot preset or alias, such as orbit or push_in.",
+                },
+                "duration": {"type": "number", "description": "Duration in seconds."},
+                "focal": {"type": "number", "description": "Focal length in millimetres."},
+                "aim_at_subject": {
+                    "type": "boolean",
+                    "description": "Aim the camera at the subject.",
+                },
+                "description": {
+                    "type": "string",
+                    "description": "Free text such as 'slow orbit, 8 s, 35mm'; parsed values override preset, duration and focal.",
+                },
                 "waypoints": {
                     "type": "array",
                     "items": {
@@ -972,19 +1042,23 @@ SPECS = (
                             "hold": {"type": "number"},
                         },
                     },
+                    "description": "Explicit waypoints, each with position [x, y, z] and optional rotation_euler [x, y, z], focal and hold; they replace existing markers.",
                 },
             }
         ),
         camera_path,
+        {
+            "readOnlyHint": False,
+            "destructiveHint": True,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
+        title="Build a Camera Path",
     ),
     ToolSpec(
         "render_still",
         (
             "Capture a quick OpenGL camera or viewport still as a PNG at the requested size.\n"
-            "Args:\n"
-            "  - source: optional string, CAMERA (default) or VIEWPORT.\n"
-            "  - width: optional integer from 16 to 4096, default 1280 pixels.\n"
-            "  - height: optional integer from 16 to 4096, default 720 pixels.\n"
             "Returns: PNG image content, with temporary capture files cleaned up.\n"
             'Example: {"source": "CAMERA", "width": 1280, "height": 720}.\n'
             "Do not use in background mode: capture needs the GUI and a 3D viewport or raises RuntimeError. Prefer screenshot_viewport to inspect the visible viewport UI.\n"
@@ -992,25 +1066,38 @@ SPECS = (
         ),
         _schema(
             {
-                "source": {"type": "string", "enum": ["CAMERA", "VIEWPORT"]},
-                "width": {"type": "integer", "minimum": IMAGE_MIN_SIZE, "maximum": IMAGE_MAX_SIZE},
-                "height": {"type": "integer", "minimum": IMAGE_MIN_SIZE, "maximum": IMAGE_MAX_SIZE},
+                "source": {
+                    "type": "string",
+                    "enum": ["CAMERA", "VIEWPORT"],
+                    "description": "CAMERA (default) or VIEWPORT.",
+                },
+                "width": {
+                    "type": "integer",
+                    "minimum": IMAGE_MIN_SIZE,
+                    "maximum": IMAGE_MAX_SIZE,
+                    "description": "Width in pixels, 16 to 4096 (default 1280).",
+                },
+                "height": {
+                    "type": "integer",
+                    "minimum": IMAGE_MIN_SIZE,
+                    "maximum": IMAGE_MAX_SIZE,
+                    "description": "Height in pixels, 16 to 4096 (default 720).",
+                },
             }
         ),
         render_still,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+        title="Render a Still",
     ),
     ToolSpec(
         "capture_views",
         (
             "Render several views of the scene offscreen onto one labelled contact sheet, to check a model, a placement or a camera move in one image.\n"
-            "Args:\n"
-            "  - mode: optional string, angles (default) or frames.\n"
-            "  - angles: optional array for mode angles from front, back, left, right, top and three_quarter (default front, right, top, three_quarter); three_quarter is perspective, the others orthographic.\n"
-            "  - objects: optional array of object names to frame in mode angles; default the selected geometry or collection instances, else every renderable object.\n"
-            "  - frames: optional array of 1 to 12 frame numbers for mode frames, rendered through the scene camera.\n"
-            "  - frame_count: optional integer from 1 to 12 for mode frames instead of frames, spread over the frame range (default 4).\n"
-            "  - max_size: optional integer from 256 to 2048, the sheet's longest side in pixels (default 1280).\n"
             "Returns: one PNG image of the tiles in reading order, each labelled, and a JSON text caption with mode, tiles, layout, size and, for angles, framed (objects, selection or scene), objects, object_count, center and radius, or for frames, camera, frames and, when timeline markers switch it, cameras per frame.\n"
             'Example: {"angles": ["front", "right", "top", "three_quarter"], "max_size": 1280}.\n'
             "Renders with Workbench solid shading (material colours, studio light, object outlines) from a temporary camera; the viewport, scene camera, current frame, render settings, last render and saved state are left as they were. Like render_still it may invalidate a pending generation estimate. Prefer screenshot_viewport to see the viewport as the user sees it.\n"
@@ -1018,34 +1105,54 @@ SPECS = (
         ),
         _schema(
             {
-                "mode": {"type": "string", "enum": ["angles", "frames"]},
+                "mode": {
+                    "type": "string",
+                    "enum": ["angles", "frames"],
+                    "description": "angles (default) or frames.",
+                },
                 "angles": {
                     "type": "array",
                     "items": {"type": "string", "enum": list(CAPTURE_ANGLES)},
+                    "description": "For mode angles (default front, right, top, three_quarter); three_quarter is perspective, the others orthographic.",
                 },
-                "objects": {"type": "array", "items": {"type": "string"}},
+                "objects": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "For mode angles: object names to frame; default the selected geometry or collection instances, else every renderable object.",
+                },
                 "frames": {
                     "type": "array",
                     "items": {"type": "integer"},
                     "maxItems": CAPTURE_MAX_FRAMES,
+                    "description": "For mode frames: 1 to 12 frame numbers, rendered through the scene camera.",
                 },
-                "frame_count": {"type": "integer", "minimum": 1, "maximum": CAPTURE_MAX_FRAMES},
+                "frame_count": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": CAPTURE_MAX_FRAMES,
+                    "description": "For mode frames instead of frames: 1 to 12 frames spread over the frame range (default 4).",
+                },
                 "max_size": {
                     "type": "integer",
                     "minimum": CAPTURE_MIN_SIZE,
                     "maximum": CAPTURE_MAX_SIZE,
+                    "description": "The sheet's longest side in pixels, 256 to 2048 (default 1280).",
                 },
             }
         ),
         capture_views,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+        title="Capture a Contact Sheet",
     ),
     ToolSpec(
         "blender_api_help",
         (
             "Inspect Blender's running Python API before writing a script.\n"
-            "Args:\n"
-            "  - path: required string, a bpy operator, type or collection path.\n"
             "Returns: path, type, doc when available, properties[] or members[] when exposed; invalid or missing paths return error.\n"
             'Example: {"path": "bpy.ops.mesh.primitive_cube_add"}.\n'
             "Prefer this to guessing API signatures, and use specific scene tools instead of execute_python where possible. This is introspection, not execution of the named operator.\n"
@@ -1055,19 +1162,24 @@ SPECS = (
             {
                 "path": {
                     "type": "string",
-                    "description": "e.g. bpy.ops.mesh.primitive_cube_add, bpy.types.Object, bpy.data.objects",
+                    "description": "A bpy operator, type or collection path, such as bpy.ops.mesh.primitive_cube_add, bpy.types.Object or bpy.data.objects.",
                 }
             },
             ["path"],
         ),
         blender_api_help,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+        title="Look Up the Blender API",
     ),
     ToolSpec(
         "datablocks_summary",
         (
             "Summarize the datablocks in the open Blender file.\n"
-            "Args: none.\n"
             "Returns: filepath, counts (objects, meshes, materials, images, collections, cameras, lights, armatures, curves, node_groups, textures, actions, worlds, scenes when available) and up to 40 collection names.\n"
             "Example: {}.\n"
             "Prefer scene_summary for selection and object transforms, or object_detail for a named object; counts alone do not establish what is visible.\n"
@@ -1075,6 +1187,12 @@ SPECS = (
         ),
         _schema({}),
         datablocks_summary,
-        {"readOnlyHint": True},
+        {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+        title="Summarize Datablocks",
     ),
 )

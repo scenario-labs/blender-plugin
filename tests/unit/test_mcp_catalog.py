@@ -160,6 +160,14 @@ def test_search_returns_the_schema_tools_list_would_send():
     assert nothing["results"] == []
 
 
+def test_search_finds_every_catalog_tool_by_its_name():
+    registry = served()
+    catalog_tool = catalog.Catalog(registry)
+    for spec in catalog_tool.entries():
+        found = catalog_tool.tools_search({"query": spec.name})["results"]
+        assert spec.name in [result["name"] for result in found], spec.name
+
+
 @pytest.mark.parametrize(
     ("arguments", "message"),
     [({"query": " "}, "nonempty"), ({"query": "film", "limit": 21}, "limit")],

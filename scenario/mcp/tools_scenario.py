@@ -191,6 +191,10 @@ def list_models(args):
         # The native Environment list follows the scene's mode; list every
         # contract model here, as the 3D lane lists every input mode.
         records = models_for_lane(lane, list(runtime.state.records.values()))
+    elif lane == "edit3d":
+        # The native list follows the form's task; list every task's models here.
+        everything = list(runtime.state.records.values())
+        records = models_for_lane(lane, everything, **generation.lane_ranking())
     out, seen = [], set()
     for rec in records:
         if rec.id in seen:

@@ -95,6 +95,7 @@ def test_a_list_with_a_skipped_record_is_not_complete():
     assert destinations.is_complete(RESPONSE)
     assert destinations.is_complete({"teams": []})
     assert not destinations.is_complete({"teams": [None, *RESPONSE["teams"]]})
+    assert not destinations.is_complete({"teams": [{"id": "team_without_a_list"}]})
     assert not destinations.is_complete(
         {"teams": [{"id": "team_ok", "projects": [{"id": "proj_ok"}, {"id": ""}]}]}
     )

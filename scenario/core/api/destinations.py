@@ -52,11 +52,11 @@ def teams_from(response):
 
 
 def is_complete(response):
-    """Whether teams_from skips nothing: only then does an absent project mean it is gone."""
+    """Whether teams_from misses nothing: only then does an absent project mean it is gone."""
     records = response.get("teams") or ()
     teams = teams_from(response)
     return len(teams) == len(records) and all(
-        len(team.projects) == len(record.get("projects") or ())
+        isinstance(record.get("projects"), list) and len(team.projects) == len(record["projects"])
         for team, record in zip(teams, records, strict=True)
     )
 

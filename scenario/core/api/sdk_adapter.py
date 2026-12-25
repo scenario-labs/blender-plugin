@@ -21,7 +21,7 @@ import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 from weakref import WeakValueDictionary
 
 from ..schema.forms import prepare_run, record_schema
@@ -945,12 +945,23 @@ class SDKAdapter:
         records = value.get(wrapper)
         if not isinstance(records, list):
             raise AdapterError(f"Scenario returned no {wrapper} list")
+        checked = []
         for record in records:
+            identifier = record.get("id") if isinstance(record, dict) else None
             try:
-                _identifier(record.get("id") if isinstance(record, dict) else None)
+                if wrapper == "teams" and isinstance(identifier, str):
+                    # Scenario answers team IDs through JavaScript's encodeURI. Keep the
+                    # real ID: the SDK encodes it again when it goes into a request.
+                    identifier = unquote(identifier, errors="strict")
+                identifier = _identifier(identifier)
             except ValueError:
-                raise AdapterError(f"Scenario returned an invalid {wrapper} identity") from None
-        return value
+                # One unusable record must not hide the others; None shows it was there.
+                checked.append(None)
+            else:
+                checked.append({**record, "id": identifier})
+        if records and not any(checked):
+            raise AdapterError(f"Scenario returned an invalid {wrapper} identity")
+        return {**value, wrapper: checked}
 
     def teams(self):
         """Return one unscoped discovery response, without selecting a team.

@@ -126,6 +126,42 @@ def test_discovery_rejects_malformed_lists_and_identities(adapter, kind, records
         discovery(client, kind)
 
 
+def test_an_encoded_team_id_is_decoded_and_sent_back_as_the_same_team(adapter):
+    # Scenario answers team IDs through encodeURI: a legacy "|" arrives as "%7C".
+    team = {"id": "email%7C0123456789abcdef01234567", "projects": [{"id": "one"}], "future": 1}
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        kind = request.url.path.rsplit("/", 1)[1]
+        return httpx.Response(200, json={kind: [team] if kind == "teams" else [{"id": "one"}]})
+
+    client = adapter(respond)
+    [listed] = client.teams()["teams"]
+    assert listed == {**team, "id": "email|0123456789abcdef01234567"}
+    client.projects(listed["id"])
+    assert requests[-1].url.query == b"teamId=email%7C0123456789abcdef01234567"
+
+
+@pytest.mark.parametrize("kind", ["teams", "projects"])
+@pytest.mark.parametrize(
+    "bad", ["bad/id", "bad%2Fid", "%2E%2E", "bad%", "bad%FF", "bad%257C", None]
+)
+def test_an_unusable_record_does_not_hide_the_others(adapter, kind, bad):
+    records = [{"id": "first"}, {"id": bad}, None, {"id": "last"}]
+    client = adapter(lambda request: httpx.Response(200, json={kind: records, "future": 1}))
+    checked = [{"id": "first"}, None, None, {"id": "last"}]
+    assert discovery(client, kind) == {kind: checked, "future": 1}
+
+
+def test_only_team_ids_are_decoded(adapter):
+    records = [{"id": "encoded%7Cproject"}, {"id": "project"}]
+    client = adapter(lambda request: httpx.Response(200, json={"projects": records}))
+    assert client.projects("team") == {"projects": [None, {"id": "project"}]}
+    with pytest.raises(ValueError):
+        client.projects("encoded%7Cteam")
+
+
 @pytest.mark.parametrize("raw", [b"not json", b"[]", b'{"teams":[],"cost":NaN}'])
 def test_discovery_rejects_invalid_json(adapter, raw):
     client = adapter(lambda request: httpx.Response(200, content=raw))

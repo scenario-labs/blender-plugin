@@ -51,6 +51,16 @@ def teams_from(response):
     return tuple(teams)
 
 
+def is_complete(response):
+    """Whether teams_from misses nothing: only then does an absent project mean it is gone."""
+    records = response.get("teams") or ()
+    teams = teams_from(response)
+    return len(teams) == len(records) and all(
+        isinstance(record.get("projects"), list) and len(team.projects) == len(record["projects"])
+        for team, record in zip(teams, records, strict=True)
+    )
+
+
 def find(teams, project_id):
     """The (team, project) pair holding ``project_id``, or None."""
     for team in teams:

@@ -89,3 +89,13 @@ def test_only_names_the_single_usable_project_across_teams():
 def test_no_teams_is_an_empty_list():
     assert destinations.teams_from({"teams": []}) == ()
     assert destinations.teams_from({}) == ()
+
+
+def test_a_list_with_a_skipped_record_is_not_complete():
+    assert destinations.is_complete(RESPONSE)
+    assert destinations.is_complete({"teams": []})
+    assert not destinations.is_complete({"teams": [None, *RESPONSE["teams"]]})
+    assert not destinations.is_complete({"teams": [{"id": "team_without_a_list"}]})
+    assert not destinations.is_complete(
+        {"teams": [{"id": "team_ok", "projects": [{"id": "proj_ok"}, {"id": ""}]}]}
+    )

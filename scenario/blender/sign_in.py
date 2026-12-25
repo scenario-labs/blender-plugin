@@ -158,6 +158,7 @@ class _Listing:
         self.allowed = threading.Event()  # Allow Online Access, as the main thread last read it.
         self.allowed.set()
         self.teams = None
+        self.complete = False
         self.error = ""
         self.thread = threading.Thread(target=self._run, name="ScenarioTeamsRead", daemon=True)
 
@@ -168,7 +169,9 @@ class _Listing:
                 online=self.allowed.is_set,
                 base_url=self.session.app.service,
             ) as adapter:
-                self.teams = destinations.teams_from(adapter.teams())
+                response = adapter.teams()
+                self.teams = destinations.teams_from(response)
+                self.complete = destinations.is_complete(response)
         except AdapterError as error:
             self.error = f"Could not read your teams: {error}"
         except Exception:  # The worker must end with an outcome, never a traceback.
@@ -217,20 +220,23 @@ def _poll_teams():
     if listing.error:
         runtime.set_message(listing.error)
     else:
-        _settle(listing.teams, ask=listing.choose)
+        _settle(listing.teams, ask=listing.choose, complete=listing.complete)
     _redraw()
     return None
 
 
-def _settle(teams, *, ask):
-    """Drop a choice the list no longer holds, use an only project, else ask if told to."""
+def _settle(teams, *, ask, complete):
+    """Drop a choice the list no longer holds, use an only project, else ask if told to.
+
+    An incomplete list proves neither, so it changes no choice.
+    """
     chosen = runtime.browser_project()
-    if chosen is not None and destinations.find(teams, chosen[0]) is None:
+    if complete and chosen is not None and destinations.find(teams, chosen[0]) is None:
         _forget_choice()  # Deleted, or the account lost its role there.
         runtime.state.browser_project_gone = chosen[1]
         runtime.set_message(f"{chosen[1]} is no longer available: choose a team and project")
         chosen = None
-    only = destinations.only(teams)
+    only = destinations.only(teams) if complete else None
     try:
         if chosen is None and only is not None:
             use(only)  # No choice to make: the account's only project.

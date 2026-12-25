@@ -81,6 +81,9 @@ class SignInTests(unittest.TestCase):
             runtime.state.last_message = message
 
 
+# A legacy team ID, as the adapter decodes it, must also work as a menu value.
+LEGACY_TEAM = "email|0123456789abcdef01234567"
+
 # Two teams with several projects each, and a team where the account has none.
 TEAMS = {
     "teams": [
@@ -93,7 +96,7 @@ TEAMS = {
             ],
         },
         {
-            "id": "team_personal",
+            "id": LEGACY_TEAM,
             "name": "Personal",
             "projects": [
                 {"id": "proj_sketches", "name": "Sketches"},
@@ -202,7 +205,7 @@ class DestinationTests(unittest.TestCase):
         self.assertEqual(self.runtime.browser_project()[1], "Studio / Game")
         self.assertFalse(self.runtime.needs_browser_project())
 
-        result = bpy.ops.scenario.choose_project(team="team_personal", project="proj_tests")
+        result = bpy.ops.scenario.choose_project(team=LEGACY_TEAM, project="proj_tests")
         self.assertEqual(result, {"FINISHED"})
         self.assertEqual(self.runtime.project_id(), "proj_tests")
         self.assertEqual(self.runtime.browser_project()[1], "Personal / Tests")
@@ -266,6 +269,18 @@ class DestinationTests(unittest.TestCase):
         finally:
             if bpy.app.timers.is_registered(self.sign_in._poll_teams):
                 bpy.app.timers.unregister(self.sign_in._poll_teams)
+
+    def test_an_incomplete_list_keeps_the_choice_and_picks_no_only_project(self):
+        # The adapter leaves None in place of a team whose ID it cannot use.
+        partial = {"teams": [None, *ONE_PROJECT["teams"]]}
+        self.sign_in.choose("proj_film")
+        self._sign_in_reads(partial, choose=False)
+        self.assertEqual(self.runtime.project_id(), "proj_film")
+        self.sign_in._forget_choice()
+        with patch.object(self.sign_in, "open_chooser") as chooser:
+            self._sign_in_reads(partial)
+        chooser.assert_called_once_with()
+        self.assertIsNone(self.runtime.project_id())
 
     def test_an_account_with_one_project_uses_it_without_asking(self):
         with patch.object(self.sign_in, "open_chooser") as chooser:
@@ -420,7 +435,7 @@ class HeadlessSignInTests(unittest.TestCase):
         self._sign_in(TEAMS)
         self.assertTrue(self.runtime.needs_browser_project())
         self.assertEqual(len(self.runtime.state.browser_teams), 3)
-        result = bpy.ops.scenario.choose_project(team="team_personal", project="proj_tests")
+        result = bpy.ops.scenario.choose_project(team=LEGACY_TEAM, project="proj_tests")
         self.assertEqual(result, {"FINISHED"})
         self.assertEqual(self.runtime.project_id(), "proj_tests")
 

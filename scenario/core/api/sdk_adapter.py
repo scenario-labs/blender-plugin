@@ -945,7 +945,7 @@ class SDKAdapter:
         records = value.get(wrapper)
         if not isinstance(records, list):
             raise AdapterError(f"Scenario returned no {wrapper} list")
-        usable = []
+        checked = []
         for record in records:
             identifier = record.get("id") if isinstance(record, dict) else None
             try:
@@ -955,11 +955,13 @@ class SDKAdapter:
                     identifier = unquote(identifier, errors="strict")
                 identifier = _identifier(identifier)
             except ValueError:
-                continue  # One unusable record must not hide the others.
-            usable.append({**record, "id": identifier})
-        if records and not usable:
+                # One unusable record must not hide the others; None shows it was there.
+                checked.append(None)
+            else:
+                checked.append({**record, "id": identifier})
+        if records and not any(checked):
             raise AdapterError(f"Scenario returned an invalid {wrapper} identity")
-        return {**value, wrapper: usable}
+        return {**value, wrapper: checked}
 
     def teams(self):
         """Return one unscoped discovery response, without selecting a team.

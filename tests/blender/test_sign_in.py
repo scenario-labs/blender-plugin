@@ -270,6 +270,18 @@ class DestinationTests(unittest.TestCase):
             if bpy.app.timers.is_registered(self.sign_in._poll_teams):
                 bpy.app.timers.unregister(self.sign_in._poll_teams)
 
+    def test_an_incomplete_list_keeps_the_choice_and_picks_no_only_project(self):
+        # The adapter leaves None in place of a team whose ID it cannot use.
+        partial = {"teams": [None, *ONE_PROJECT["teams"]]}
+        self.sign_in.choose("proj_film")
+        self._sign_in_reads(partial, choose=False)
+        self.assertEqual(self.runtime.project_id(), "proj_film")
+        self.sign_in._forget_choice()
+        with patch.object(self.sign_in, "open_chooser") as chooser:
+            self._sign_in_reads(partial)
+        chooser.assert_called_once_with()
+        self.assertIsNone(self.runtime.project_id())
+
     def test_an_account_with_one_project_uses_it_without_asking(self):
         with patch.object(self.sign_in, "open_chooser") as chooser:
             self._sign_in_reads(ONE_PROJECT)

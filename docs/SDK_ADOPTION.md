@@ -789,8 +789,10 @@ fallbacks now use generated methods:
 They keep the SDK's configured credentials, base URL, timeout, zero retries,
 redirect policy and adapter online/lifetime checks and sanitized errors. For
 discovery, the adapter validates the named list, decodes team IDs, which Scenario
-percent-encodes, and skips records without a usable ID, failing only when none is
-left. Unknown fields and the response wrapper are preserved. Each discovery method
+percent-encodes, and returns `None` in place of a record without a usable ID,
+failing only when no usable record is left. The browser sign-in neither drops a saved
+project nor picks an only project from such an incomplete list. Unknown fields and
+the response wrapper are preserved. Each discovery method
 returns one response; no exhaustive pagination contract is inferred. Neither
 selects the first project, changes adapter scope, nor claims that listed
 projects identify the key's default project. Nested metadata remains unvalidated

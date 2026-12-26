@@ -11,6 +11,12 @@ Makefile text eol=lf
 *.blend binary
 *.mp4   binary
 *.zip   binary
+*.jpg   binary
+*.pdf   binary
+*.mp3   binary
+*.ogg   binary
+*.webm  binary
+*.glb   binary
 
 # Keep documentation and recorded fixtures out of GitHub language statistics.
 docs/**           linguist-documentation

@@ -38,7 +38,9 @@ def test_report_compares_the_checkout_with_a_baseline(capsys):
     assert report["version"] == 1 and report["base_ref"] == sha
     assert report["baseline"] == report["current"]
     rows = report["current"]["headroom"]
-    assert len(rows) == report["current"]["tools"]
+    # Sizes cover the default listing; headroom covers every tool, catalog-only ones included.
+    assert report["current"]["tools"] == len(sizer.listing())
+    assert len(rows) == len(sizer.listing(full=True)) > report["current"]["tools"]
     assert [row["headroom"] for row in rows] == sorted(row["headroom"] for row in rows)
 
 

@@ -117,6 +117,8 @@ def register():
     _configure_logging()
     for cls in prefs.CLASSES:
         bpy.utils.register_class(cls)
+    # Before any module reads the credential source (sign_in.register does).
+    prefs.keep_saved_key_source(prefs.get_prefs())
     for module in _modules():
         module.register()
     from . import mcp_service, pump, usage

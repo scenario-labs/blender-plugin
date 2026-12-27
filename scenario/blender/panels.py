@@ -43,6 +43,8 @@ SOURCE_ICON = {
     "ASSET": "URL",
     "MESH": "MESH_DATA",
 }
+# the Upload button of a non-image input shows the kind of file it takes
+FILE_KIND_ICON = {"3d": "FILE_3D", "video": "FILE_MOVIE", "audio": "FILE_SOUND"}
 # short labels for the reference-add buttons (the enum labels read as list entries; these read as actions)
 ADD_SOURCE_LABEL = {
     "FILE": "Upload",
@@ -285,7 +287,9 @@ def draw_references(
                 op = add_row.operator(
                     "scenario.add_reference",
                     text=ADD_SOURCE_LABEL.get(source_id, source_label),
-                    icon=SOURCE_ICON.get(source_id, "ADD"),
+                    icon=FILE_KIND_ICON.get(kind.lower(), "FILE_IMAGE")
+                    if source_id == "FILE"
+                    else SOURCE_ICON.get(source_id, "ADD"),
                 )
                 op.lane, op.param_name, op.source = lane, spec.name, source_id
         if (

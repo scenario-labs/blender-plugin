@@ -64,11 +64,13 @@ Main-thread entry points and GUI ticks mirror Blender's online-access permission
 into a thread-safe event; each SDK request, including subsequent catalog pages,
 checks that snapshot. Workers never read `bpy`.
 
-The list is delivered before the curated model schemas finish warming. Each
+The list is delivered before the [recommended lane order](../SDK_ADOPTION.md#lane-model-order)
+and the warmed model schemas. Each
 successful detail becomes available independently; the final catalog event
 rebuilds derived lane choices with the available details. One failed detail does
 not hide the list or successful neighbors. Warmup events preserve existing
-visible estimates, including the derived 3D/Edit 3D lanes. The provisional list
+visible estimates, including the derived 3D/Edit 3D lanes, unless a reordered
+list shows another model in a form without a saved choice. The provisional list
 does not start a second bulk schema warmup. A selected model can still request its
 detail independently; concurrent reads of the same model share one request. An
 explicit selection or mode/task change invalidates its quote immediately, and

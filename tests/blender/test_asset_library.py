@@ -116,6 +116,20 @@ class AssetLibraryTests(unittest.TestCase):
             deferred.finish(None)
         self.assertFalse(self.fixture.store.records())
 
+    def test_unreadable_job_storage_reports_its_reason(self):
+        self.assertIsNone(self.runtime.state.job_session)
+        error = submodule("core.jobs.store").StoreError(
+            "Unsupported upload storage format; preserve it for recovery"
+        )
+        with (
+            patch.object(self.runtime, "JobSession", side_effect=error),
+            self.assertRaisesRegex(
+                submodule("core.api.errors").ScenarioError, "Unsupported upload storage format"
+            ),
+        ):
+            self.runtime.ensure_job_session()
+        self.assertIsNone(self.runtime.state.job_session)
+
     def test_failed_read_drains_ownership_and_allows_explicit_retry(self):
         self.fail = True
         session = self.runtime.ensure_job_session()

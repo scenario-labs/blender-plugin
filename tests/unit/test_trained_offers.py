@@ -58,9 +58,10 @@ def scale_input(raw):
     return next(field for field in raw["inputs"] if field["name"] == "lorasScale")
 
 
-def test_lora_bases_keep_detailed_lane_models_with_a_slot_curated_first():
-    assert [base.id for base in bases("image")] == [ZIMAGE, FLUX2, KONTEXT, FLUX1, QWEN]
-    assert [base.id for base in bases("render_image")] == [QWEN, ZIMAGE, FLUX2, KONTEXT, FLUX1]
+def test_lora_bases_keep_detailed_lane_models_with_a_slot_in_lane_order():
+    # No pin or recommendation applies here: the lanes list these bases by name.
+    assert [base.id for base in bases("image")] == [FLUX2, KONTEXT, FLUX1, QWEN, ZIMAGE]
+    assert [base.id for base in bases("render_image")] == [FLUX2, KONTEXT, FLUX1, QWEN, ZIMAGE]
     assert bases("video") == []
     slot = next(base.slot for base in bases() if base.id == FLUX1)
     assert (slot.model_label, slot.max_items, slot.scale_min, slot.scale_max) == (

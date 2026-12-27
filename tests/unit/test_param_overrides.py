@@ -65,9 +65,7 @@ def test_starting_values_belong_to_their_model():
     assert starting_value("model_tripo-v3-1-image-to-3d", schema.by_name("faceLimit")) is None
 
 
-def test_tripo_p2_is_the_first_image_to_3d_default_and_3_1_stays_available():
-    curated = catalog.DEFAULT_MODELS["3d"]
-    assert curated.index(P2) < curated.index("model_tripo-v3-1-image-to-3d")
+def test_tripo_p2_leads_image_to_3d_when_recommended_and_3_1_stays_available():
     records = [
         ModelRecord.from_api(
             {"id": model_id, "name": model_id, "capabilities": ["img23d"], "status": "trained"}
@@ -78,7 +76,7 @@ def test_tripo_p2_is_the_first_image_to_3d_default_and_3_1_stays_available():
             P2,
         )
     ]
-    got = [r.id for r in catalog.models_for_lane("3d", records)]
+    got = [r.id for r in catalog.models_for_lane("3d", records, recommended={"3d": [P2]})]
     assert got[0] == P2
     assert "model_tripo-v3-1-image-to-3d" in got
 
@@ -112,17 +110,15 @@ def test_tripo_p2_text_starts_a_prop_at_real_size_with_a_light_mesh():
     assert starting_value(P2_TEXT, schema.by_name("prompt")) is None
 
 
-def test_tripo_p2_text_is_the_first_text_to_3d_default_and_the_others_stay_listed():
+def test_tripo_p2_text_leads_text_to_3d_when_recommended_and_the_others_stay_listed():
     others = ("model_meshy-7-1-txt23d", "model_rodin-hyper3d-v2-5-text-to-3d")
-    curated = catalog.DEFAULT_MODELS["3d"]
-    assert curated[0] == P2_TEXT
     records = [
         ModelRecord.from_api(
             {"id": model_id, "name": model_id, "capabilities": ["txt23d"], "status": "trained"}
         )
         for model_id in (*others, P2_TEXT)
     ]
-    got = [r.id for r in catalog.models_for_lane("3d", records)]
+    got = [r.id for r in catalog.models_for_lane("3d", records, recommended={"3d": [P2_TEXT]})]
     assert got == [P2_TEXT, *others]
 
 

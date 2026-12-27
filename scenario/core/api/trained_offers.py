@@ -113,7 +113,7 @@ class Base:
 
 
 def lora_bases(lane, records):
-    """Detailed lane models, curated first, whose schema declares a valid LoRA slot.
+    """Detailed lane models, pins first, whose schema declares a valid LoRA slot.
 
     Records without details (list rows) and malformed slots are skipped: a
     changed schema must not offer a route the quote would refuse.

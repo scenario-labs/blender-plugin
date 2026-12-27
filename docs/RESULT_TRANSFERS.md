@@ -24,7 +24,9 @@ logging. Each call is one attempt; only result commands retry, with a fresh URL.
 At most two HTTP 301/302/303/307/308 redirects may be followed. Each Location
 must be an absolute HTTPS URL that passes the original storage policy and keeps
 the original hostname; relative URLs, cross-host hops (including another
-configured host), loops and malformed destinations are rejected. Each hop uses
+configured host), loops and malformed destinations are rejected; a redirect
+without a Location, which the CDN can send before a result is ready, is a
+retryable failure. Each hop uses
 a fresh credential-free connection, the same total deadline and a fresh
 online-permission check. Redirect bodies are not read and
 responses/connections are closed before continuing. Final size/digest checks
@@ -489,12 +491,15 @@ task's event, so retirement stops a clip download at its next chunk without
 publishing it. Result downloads pass their transfer-lane task's event; see
 [the transfer lane](#transfer-lane-retries-and-resume).
 
-## Legacy OBJ and MTL byte counts
+## Advisory result byte counts
 
 Asset ingestion can rewrite OBJ material-library names and MTL texture names
-without updating `properties.size`. For exactly `model/obj` and `model/mtl`,
-result recovery treats that size as advisory. It still checks the selected
-scope, asset identity, success status, MIME type and any expected SHA-256.
+without updating `properties.size`, and Scenario's Content Credentials (C2PA)
+signature makes a signed image, video or audio file larger than its recorded
+size. For `model/obj`, `model/mtl` and each `image/`, `video/` or `audio/`
+result with a recorded size, result recovery treats that size as advisory. It
+still checks the selected scope, asset identity, success status, MIME type and
+any expected SHA-256.
 Only a size change may differ from the saved manifest; other metadata checks
 are unchanged. No API write, production backfill or generation is required.
 
@@ -508,7 +513,7 @@ cryptographic content attestation: the asset retrieval response supplies no
 expected content digest. The computed SHA-256 protects subsequent local reads.
 
 After verification, the store atomically saves the actual size in the local
-OBJ/MTL manifest together with its immutable receipt. Existing failed jobs use
+manifest together with its immutable receipt. Existing failed jobs use
 the same resume command, retain completed receipts and cannot resubmit. The
 remote asset and stored bytes are unchanged. A crash between file publication
 and receipt persistence still requires explicit interrupted-transfer recovery.

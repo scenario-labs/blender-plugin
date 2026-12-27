@@ -46,13 +46,13 @@ CONDITIONAL_WORDS = (
 
 
 def surfaced_model_ids():
-    """Every model id the plugin can put in front of a user: curated lane lists + edit3d tasks + materials."""
+    """Every model id the plugin always puts in front of a user: lane pins + edit3d tasks + materials."""
     ids, where = {}, {}
 
     def add(mid, ctx):
         where.setdefault(mid, []).append(ctx)
 
-    for lane, models in C.DEFAULT_MODELS.items():
+    for lane, models in C.PINNED_MODELS.items():
         for m in models:
             add(m, f"lane:{lane}")
     for task_id, _label, _desc, models in C.EDIT3D_TASKS:

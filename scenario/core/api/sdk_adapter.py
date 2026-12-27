@@ -34,6 +34,10 @@ API_URL = "https://api.cloud.scenario.com/v1"
 # establishes one, and bound each call so a refresh cannot fan out reads.
 MODEL_BULK_CHUNK = 50
 MODEL_BULK_LIMIT = 200
+# The most models one recommendation page returns, as the API reference documents.
+RECOMMENDATION_LIMIT = 30
+# A model capability, such as txt2img or 3d23d, as the recommendation query takes it.
+_CAPABILITY = re.compile(r"[a-z0-9_]{1,40}")
 # SDK retries of an allow-listed read after a timeout, lost connection, 408, 409,
 # 429 or 5xx (the SDK's own default count), with its jittered backoff or the
 # server's Retry-After of up to 60 seconds. Only job, asset, model and workflow
@@ -59,7 +63,8 @@ class AdapterStatusError(AdapterError):
 
     The status separates a service reply from a lost response. Callers decide
     which statuses are definitive refusals; a 5xx can follow an applied change.
-    A model description read's HTTP 403 or 404 raises AdapterUnavailable instead.
+    A model description read's HTTP 403 or 404 raises AdapterUnavailable instead,
+    and its HTTP 410 the ModelRetired subclass.
     """
 
     def __init__(self, status_code, message, retry_after=None):
@@ -142,15 +147,50 @@ def _started_job(result):
 class AdapterUnavailable(AdapterError):
     """The selected credentials or project cannot read a known model (HTTP 403 or 404)."""
 
-    def __init__(self, status):
+    def __init__(self, status, message=None):
         self.status = status
         super().__init__(
-            f"This model is not available to the selected credentials or project (HTTP {status})"
+            message
+            or f"This model is not available to the selected credentials or project (HTTP {status})"
         )
 
+    def __reduce__(self):
+        # args holds only the message, so copy and pickle must pass the status instead.
+        return type(self), (self.status,)
 
-def _unavailable_on_denial(method):
-    """Raise AdapterUnavailable for HTTP 403/404 from one known-record read.
+
+class ModelRetired(AdapterUnavailable):
+    """Scenario retired a known model (HTTP 410).
+
+    ``model_id`` is the identifier the read requested. ``replacement`` is the
+    model the reply names in ``details.replacementModelId`` when that is a
+    well-formed model identifier other than ``model_id``, otherwise None. No
+    other reply text is kept.
+    """
+
+    def __init__(self, model_id, replacement=None):
+        self.model_id = model_id
+        self.replacement = replacement
+        instead = f"; use {replacement} instead" if replacement else ""
+        super().__init__(410, f"Scenario retired this model{instead} (HTTP 410)")
+
+    def __reduce__(self):
+        return type(self), (self.model_id, self.replacement)
+
+
+def _replacement(body, model_id):
+    """The well-formed replacement a 410 reply names for ``model_id``, or None."""
+    details = body.get("details") if isinstance(body, dict) else None
+    candidate = details.get("replacementModelId") if isinstance(details, dict) else None
+    try:
+        candidate = model_identifier(candidate)
+    except ValueError:
+        return None
+    return None if candidate == model_id else candidate
+
+
+def _unavailable_on_denial(method, identifier):
+    """Raise AdapterUnavailable for HTTP 403/404, ModelRetired for 410, from one model read.
 
     The SDK raises inside the call, before the adapter's generic status mapping;
     other failures keep that mapping.
@@ -163,6 +203,8 @@ def _unavailable_on_denial(method):
         except APIStatusError as error:
             if error.status_code in (403, 404):
                 raise AdapterUnavailable(error.status_code) from None
+            if error.status_code == 410:
+                raise ModelRetired(identifier, _replacement(error.body, identifier)) from None
             raise
 
     return call
@@ -722,6 +764,22 @@ def model_identifiers(values):
     return _identifier_list(values, "model")
 
 
+# Longest model identifier taken from a service reply.
+MODEL_ID_LIMIT = 256
+
+
+def model_identifier(value):
+    """One model identifier from a service reply; ValueError for any other value.
+
+    The adapter's request identifier rules, printable text and at most
+    MODEL_ID_LIMIT characters, so the value is safe to request, log and show.
+    """
+    _identifier(value)
+    if len(value) > MODEL_ID_LIMIT:
+        raise ValueError("Identifier is too long")
+    return _printable(value)
+
+
 class SDKAdapter:
     """One selected account/project and owned HTTP pool; close after worker use.
 
@@ -913,16 +971,17 @@ class SDKAdapter:
     def _retrieve(self, resource, identifier, wrapper, *, unavailable=False, retry=True, **options):
         client = self._reads if retry and resource in _RETRIED_RESOURCES else self._sdk
         method = getattr(client, resource).with_raw_response.retrieve
+        identifier = _identifier(identifier)
         if unavailable:
-            method = _unavailable_on_denial(method)
-        value = _json(self._request(method, _identifier(identifier), **options))
+            method = _unavailable_on_denial(method, identifier)
+        value = _json(self._request(method, identifier, **options))
         record = value.get(wrapper)
         if not isinstance(record, dict):
             raise AdapterError(f"Scenario returned no {wrapper} record")
         return record
 
     def model(self, identifier):
-        """Read one model record; HTTP 403/404 raise AdapterUnavailable."""
+        """Read one model record; HTTP 403/404 raise AdapterUnavailable, 410 ModelRetired."""
         return self._retrieve("models", identifier, "model", unavailable=True)
 
     def models_bulk(self, identifiers, *, chunk=MODEL_BULK_CHUNK):
@@ -951,6 +1010,45 @@ class SDKAdapter:
             # so merging them keeps request order and cannot hide a conflict.
             records.update(_bulk_records(page.get("models"), batch, "model"))
         return records
+
+    def recommended_models(self, capabilities, *, limit=RECOMMENDATION_LIMIT):
+        """IDs of the public models Scenario recommends for `capabilities`, best first.
+
+        One page of SDK 2.5.0 `recommendations.list_models` with the selected
+        project, in one attempt: a missing ranking only leaves a lane in its
+        default order. The service ranks by capability match and use; it does
+        not filter, so callers keep their own capability checks. Malformed
+        replies fail whole.
+        """
+        if isinstance(capabilities, (str, bytes)) or not isinstance(capabilities, (list, tuple)):
+            raise ValueError("Use a list of capabilities")
+        if not all(
+            isinstance(value, str) and _CAPABILITY.fullmatch(value) for value in capabilities
+        ):
+            raise ValueError("Choose 1 to 8 model capabilities")
+        capabilities = list(dict.fromkeys(capabilities))
+        if not 1 <= len(capabilities) <= 8:
+            raise ValueError("Choose 1 to 8 model capabilities")
+        if type(limit) is not int or not 1 <= limit <= RECOMMENDATION_LIMIT:
+            raise ValueError(f"Ask for 1 to {RECOMMENDATION_LIMIT} recommended models")
+        page = _json(
+            self._request(
+                self._sdk.recommendations.with_raw_response.list_models,
+                capabilities=capabilities,
+                limit=limit,
+                privacy="public",
+            )
+        )
+        rows = page.get("models")
+        if not isinstance(rows, list) or len(rows) > limit:
+            raise AdapterError("Scenario returned an invalid recommendation list")
+        try:
+            ids = [
+                model_identifier(row.get("id") if isinstance(row, dict) else None) for row in rows
+            ]
+        except ValueError:
+            raise AdapterError("Scenario returned an invalid recommendation list") from None
+        return list(dict.fromkeys(ids))
 
     def workflow(self, identifier, *, retry=True):
         """Read one workflow; retry=False makes one attempt, for a poll retried later."""

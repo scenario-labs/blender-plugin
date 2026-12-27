@@ -557,7 +557,8 @@ class McpResultPreviewTests(unittest.TestCase):
     def test_registered_tool_is_read_only_and_launches_no_player(self):
         registry = submodule("blender.mcp_service").build_registry()
         spec = registry.get("inspect_result_previews")
-        self.assertEqual(spec.annotations, {"readOnlyHint": True})
+        self.assertTrue(spec.annotations["readOnlyHint"])
+        self.assertFalse(spec.annotations["destructiveHint"])
         self.assertFalse(spec.offthread)
         self.assertEqual(
             set(spec.input_schema["properties"]),

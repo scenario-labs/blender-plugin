@@ -19,9 +19,9 @@ from ..scene.panorama import MAX_FILE_BYTES, world_candidate
 from . import playback, result_files
 from . import result_previews as previews
 from .result_metadata import (
-    REWRITTEN_MESH_TYPES,
     original_media_type,
     panorama_projection,
+    recorded_size_may_differ,
     texture_role,
 )
 from .store import JobState, ResultAsset, StoreConflict, StoredJob, StoreError, _identity, _json
@@ -51,6 +51,54 @@ class ResultError(RuntimeError):
 
 class DownloadCanceled(ResultError):
     """The download's cancel event stopped it; no receipt or partial file was saved."""
+
+
+class DownloadFailed(ResultError):
+    """A download stopped and saved `download_failed`.
+
+    ``reason`` is the display-safe text of the failure that stopped it, from
+    `failure_reason`, or None when that failure has none.
+    """
+
+    def __init__(self, reason=None):
+        super().__init__("Result download did not complete; review saved files before retrying")
+        self.reason = reason
+
+    def __reduce__(self):
+        # args holds only the fixed message, so copy and pickle must pass the reason.
+        return type(self), (self.reason,)
+
+
+# The job error line when result delivery stops without a display-safe reason.
+DELIVERY_STOPPED = "Result delivery stopped; review the saved job before retrying"
+
+
+def failure_reason(error):
+    """The display-safe text of a failed result command, or None.
+
+    Only text written for display counts: a TransferError's or a ResultError's
+    fixed sentence and the adapter's sanitized AdapterError message. Any other
+    exception may quote a URL, a response or a path, so its text is never shown;
+    neither is a cancellation's, nor any text holding a URL or a query string.
+    """
+    if isinstance(error, DownloadFailed):
+        return error.reason
+    if isinstance(error, DownloadCanceled) or not isinstance(
+        error, (TransferError, ResultError, AdapterError)
+    ):
+        return None
+    if len(error.args) != 1 or not isinstance(error.args[0], str):
+        return None
+    text = " ".join(error.args[0].split())
+    if not text or any(mark in text for mark in ("://", "?", "=")):
+        return None
+    return text
+
+
+def download_error(error):
+    """The job error line, and its Copy error text, after a download raised ``error``."""
+    reason = failure_reason(error)
+    return f"Result download stopped: {reason}" if reason else DELIVERY_STOPPED
 
 
 class _Canceled(Exception):
@@ -253,6 +301,11 @@ def _on_demand(assets):
     if any(asset.parent_id in copies for asset in assets):
         return assets
     return [replace(asset, on_demand=asset.asset_id in copies) for asset in assets]
+
+
+def _corrects_size(asset):
+    """Whether a saved result's recorded size yields to the bytes Scenario serves."""
+    return asset.expected_size is not None and recorded_size_may_differ(asset.media_type)
 
 
 def _asset(record, identifier, name, *, source=None):
@@ -600,11 +653,7 @@ class ResultCommands:
                     item.asset.asset_id,
                     receipt,
                     expected_revision=current.revision,
-                    **(
-                        {"allow_mesh_size_correction": True}
-                        if item.asset.media_type in REWRITTEN_MESH_TYPES
-                        else {}
-                    ),
+                    **({"allow_size_correction": True} if _corrects_size(item.asset) else {}),
                 )
             return self._store.transition(
                 request_id, expected_revision=current.revision, state=JobState.READY
@@ -621,9 +670,7 @@ class ResultCommands:
                     "Result download was canceled; no partial file was saved and Resume "
                     "starts it again"
                 ) from None
-            raise ResultError(
-                "Result download did not complete; review saved files before retrying"
-            ) from None
+            raise DownloadFailed(failure_reason(error)) from None
 
     def fetch(self, request_id, *, expected_revision, asset_ids, cancel=None):
         """Download on-demand copies of a completed job; ``cancel`` stops without a receipt.
@@ -681,8 +728,8 @@ class ResultCommands:
                             receipt,
                             expected_revision=latest.revision,
                             **(
-                                {"allow_mesh_size_correction": True}
-                                if item.asset.media_type in REWRITTEN_MESH_TYPES
+                                {"allow_size_correction": True}
+                                if _corrects_size(item.asset)
                                 else {}
                             ),
                         )
@@ -706,9 +753,10 @@ class ResultCommands:
         # The saved manifest chose the file; a manifest saved before the
         # extension accepted an original keeps the asset file.
         fresh = _asset(response, item.asset.asset_id, item.asset.name, source=item.asset.source)
-        if item.asset.media_type in REWRITTEN_MESH_TYPES:
-            # Legacy ingestion rewrote file references without updating
-            # properties.size; identity/type/digest checks remain exact.
+        if _corrects_size(item.asset):
+            # properties.size can describe a legacy OBJ/MTL before ingestion rewrote
+            # it, or an output before Scenario signed it; it is corrected from the
+            # saved bytes. Identity/type/digest checks remain exact.
             fresh = replace(fresh, expected_size=item.asset.expected_size)
         if item.asset.texture_role is None:
             # Legacy/unclassified results keep unknown semantics. A later
@@ -733,7 +781,8 @@ class ResultCommands:
         """
         waiter = cancel if cancel is not None else threading.Event()
         options = {}
-        if item.asset.media_type in REWRITTEN_MESH_TYPES:
+        if _corrects_size(item.asset):
+            # The response's own byte count bounds the transfer instead.
             options["allow_size_mismatch"] = True
         if item.asset.source == "original":
             options["max_bytes"] = MAX_ORIGINAL_BYTES

@@ -343,7 +343,7 @@ def test_a_fetched_obj_takes_its_saved_size(store):
         "obj",
         _receipt(asset, size=7),
         expected_revision=record.revision,
-        allow_mesh_size_correction=True,
+        allow_size_correction=True,
     )
     assert fetched.results[1].asset.expected_size == 7
 

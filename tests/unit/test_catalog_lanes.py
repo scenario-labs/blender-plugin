@@ -70,22 +70,28 @@ def ids(records):
 
 def test_render_image_lane_keeps_edit_models_and_drops_utilities_and_patina():
     got = ids(catalog.models_for_lane("render_image", RECORDS))
-    assert got[0] == "model_google-gemini-3-1-flash"
-    assert "model_some-lora" in got
+    assert got == ["model_some-lora", "model_google-gemini-3-1-flash"]  # no pin: by name
     assert "model_bria-remove-background" not in got
     assert "model_patina-material" not in got
     assert "model_scenario-llm" not in got
+    assert "render_image" not in catalog.PINNED_MODELS
+    recommended = {
+        "render_image": ["model_google-gemini-3-1-flash", "model_bria-remove-background"]
+    }
+    got = ids(catalog.models_for_lane("render_image", RECORDS, recommended=recommended))
+    assert got == ["model_google-gemini-3-1-flash", "model_some-lora"]
 
 
 def test_render_video_lane_needs_a_video_input():
     got = ids(catalog.models_for_lane("render_video", RECORDS))
-    assert got[:2] == ["model_bytedance-seedance-2-5", "model_minimax-h3"]
+    assert got == ["model_minimax-h3", "model_bytedance-seedance-2-5"]
     assert "model_kling-v3-i2v-pro" not in got
 
 
-def test_render_video_default_is_seedance_2_5_whatever_else_the_catalog_lists():
-    # The first model is what a new Render Video form shows. A deprecated predecessor never
-    # appears, and an unranked relative (video-to-video only) follows the curated models.
+def test_recommendations_lead_their_lane_then_the_rest_follow_by_name():
+    # The first model is what a new form shows: Scenario's top recommendation for the lane.
+    # A deprecated predecessor never appears, whatever its rank, and neither does a
+    # recommended model the lane cannot use or the catalog does not list.
     older = rec(
         "model_bytedance-seedance-2-0",
         "Seedance 2.0",
@@ -98,18 +104,122 @@ def test_render_video_default_is_seedance_2_5_whatever_else_the_catalog_lists():
         ["video2video"],
     )
     shuffled = [draft, older, *reversed(RECORDS)]
-    got = ids(catalog.models_for_lane("render_video", shuffled))
-    assert got[0] == "model_bytedance-seedance-2-5" == catalog.DEFAULT_MODELS["render_video"][0]
-    assert "model_bytedance-seedance-2-0" not in got
-    assert got.index("model_bytedance-seedance-2-5-draft-complete") > got.index("model_minimax-h3")
+    recommended = {
+        "render_video": [
+            "model_bytedance-seedance-2-0",
+            "model_kling-v3-i2v-pro",
+            "model_unlisted",
+            "model_bytedance-seedance-2-5",
+            "model_bytedance-seedance-2-5",
+        ],
+        "video": ["model_kling-v3-i2v-pro"],
+    }
+    got = ids(catalog.models_for_lane("render_video", shuffled, recommended=recommended))
+    assert got == [
+        "model_bytedance-seedance-2-5",
+        "model_minimax-h3",
+        "model_bytedance-seedance-2-5-draft-complete",
+    ]
+    # Each lane takes its own order; a lane without one keeps its names.
+    assert ids(catalog.models_for_lane("video", shuffled, recommended=recommended))[0] == (
+        "model_kling-v3-i2v-pro"
+    )
+    assert ids(catalog.models_for_lane("render_video", shuffled, recommended={})) == [
+        "model_minimax-h3",
+        "model_bytedance-seedance-2-5",
+        "model_bytedance-seedance-2-5-draft-complete",
+    ]
+    assert catalog.RECOMMENDED_LANES["render_video"] == ("video2video",)
+    assert catalog.RECOMMENDED_LANES["image"] == ("img2img", "txt2img", "video2img")
+    assert set(catalog.RECOMMENDED_LANES) == set(catalog.GENERATION_LANES) - {
+        "material",
+        "panorama",
+    }
+
+
+def test_recommended_warmup_reads_the_first_listed_recommendations_of_each_lane():
+    recommended = {
+        "render_video": ["model_unlisted", "model_minimax-h3", "model_bytedance-seedance-2-5"],
+        "video": ["model_bytedance-seedance-2-5", "model_kling-v3-i2v-pro"],
+        "panorama": ["model_google-gemini-3-1-flash"],  # pinned lanes take no recommendation
+    }
+    assert catalog.recommended_warmup(RECORDS, recommended, 1) == [
+        "model_bytedance-seedance-2-5",
+        "model_minimax-h3",
+    ]
+    assert catalog.recommended_warmup(RECORDS, recommended, 5) == [
+        "model_bytedance-seedance-2-5",
+        "model_kling-v3-i2v-pro",
+        "model_minimax-h3",
+    ]
+    assert catalog.recommended_warmup(RECORDS, {}, 5) == []
+    assert catalog.WARM_RECOMMENDED == 5
+
+
+def test_retired_pin_is_replaced_in_its_place_and_appears_once():
+    def texture(model_id, name):
+        return rec(model_id, name, ["txt2img", "img2img"], ["sc:texture"])
+
+    records = [
+        texture("model_patina-material", "PATINA Material"),
+        texture("model_patina-2", "PATINA 2"),
+        texture("model_scenario-texture", "Scenario Texture"),
+        texture("model_aaa-texture", "AAA Texture"),
+    ]
+    assert ids(catalog.models_for_lane("material", records)) == [
+        "model_patina-material",
+        "model_scenario-texture",
+        "model_aaa-texture",
+        "model_patina-2",
+    ]
+    retired = {"model_patina-material": "model_patina-2"}
+    assert ids(catalog.models_for_lane("material", records, retired)) == [
+        "model_patina-2",
+        "model_scenario-texture",
+        "model_aaa-texture",
+        "model_patina-material",  # still listed: it loses its pin and follows by name
+    ]
+    # A replacement that is pinned too keeps the earlier place, once.
+    later = {"model_patina-material": "model_scenario-texture"}
+    got = ids(catalog.models_for_lane("material", records, later))
+    assert got[0] == "model_scenario-texture" and got.count(got[0]) == 1
+    # A retired pin without a replacement only loses its place.
+    assert catalog.pinned_models({"model_patina-material": None})[:2] == [
+        "model_patina",
+        "model_patina-material-extract",
+    ]
+    assert catalog.pinned_models(retired)[0] == "model_patina-2"
+    assert catalog.pinned_models() == [
+        *catalog.PATINA_MODELS,
+        "model_scenario-texture",
+        *PANORAMA_MODELS,
+    ]
+
+
+def test_retired_models_are_replaced_in_place_dropped_or_followed():
+    curated = ["a", "b", "c", "d", "e"]
+    assert catalog.replace_retired(curated, {}) == curated
+    assert catalog.replace_retired(curated, {"b": "z"}) == ["a", "z", "c", "d", "e"]
+    assert catalog.replace_retired(curated, {"b": None}) == ["a", "c", "d", "e"]
+    assert catalog.replace_retired(curated, {"b": "d"}) == ["a", "d", "c", "e"]
+    assert catalog.replace_retired(curated, {"d": "a"}) == ["a", "b", "c", "e"]
+    # Chains are followed; a cycle of retirements leaves no model.
+    assert catalog.replace_retired(curated, {"b": "x", "x": "y"}) == ["a", "y", "c", "d", "e"]
+    assert catalog.replace_retired(curated, {"b": "x", "x": "b"}) == ["a", "c", "d", "e"]
+    assert catalog.current_model("a", {"b": "x"}) == "a"
 
 
 def test_edit3d_lane_and_tasks():
     assert ids(catalog.models_for_lane("edit3d", RECORDS)) == [
         "model_meshy-7-retexture",
-        "model_tripo-retopology",
         "model_tencent-uv-unwrapping",
+        "model_tripo-retopology",
     ]
+    # All follows the lane's recommended order; a task keeps its own order.
+    recommended = {"edit3d": ["model_tripo-retopology"]}
+    assert ids(catalog.edit3d_models("ALL", RECORDS, recommended=recommended))[0] == (
+        "model_tripo-retopology"
+    )
     assert ids(catalog.edit3d_models("RETEXTURE", RECORDS)) == ["model_meshy-7-retexture"]
     assert ids(catalog.edit3d_models("REMESH", RECORDS)) == ["model_tripo-retopology"]
     assert ids(catalog.edit3d_models("UV", RECORDS)) == ["model_tencent-uv-unwrapping"]
@@ -140,11 +250,6 @@ def test_retexture_starts_on_meshy_7_then_the_scene_edit_models():
         "model_scenario-claude-opus-5-5-3d",
         "model_scenario-gpt6-astra-3d",
     ]
-    assert catalog.DEFAULT_MODELS["edit3d"][:2] == [
-        "model_meshy-7-retexture",
-        "model_scenario-claude-opus-5-5-3d",
-    ]
-    assert ids(catalog.models_for_lane("edit3d", shuffled))[0] == "model_meshy-7-retexture"
     # The selected mesh goes to the scene file, not to the reference images listed first.
     assert catalog.mesh_param(opus) == "sceneFile"
     # Retexture is their only Edit 3D task, and they still build in the 3D lane.
@@ -210,11 +315,6 @@ def test_mesh_param_and_tagged_models():
     assert catalog.mesh_param(RECORDS[0]) is None
     assert catalog.tagged_video_model("model_bytedance-seedance-2-0-mini")
     assert not catalog.tagged_video_model("model_minimax-h3")
-
-
-def test_every_curated_edit3d_model_belongs_to_a_task():
-    tasked = {m for task in catalog.EDIT3D_TASKS for m in task[3]}
-    assert set(catalog.DEFAULT_MODELS["edit3d"]) <= tasked
 
 
 def test_trained_records_are_excluded_from_every_lane():
@@ -506,20 +606,10 @@ def test_audio_lane_lists_speech_music_and_sfx_models():
     got = ids(catalog.models_for_lane("audio", RECORDS + [music, cover]))
     assert got == ["model_elevenlabs-music-v2-5", "model_minimax-music-cover"]
     assert "model_google-gemini-3-1-flash" not in got
-    assert catalog.DEFAULT_MODELS["render_image"][0] == "model_openai-gpt-image-2-5-sunburst"
 
 
-def test_a_newer_version_takes_the_older_ones_place_and_a_live_older_one_follows():
-    curated = catalog.DEFAULT_MODELS
-    for lane, newer, older in (
-        ("image", "model_google-gemini-nano-banana-2-1", "model_google-gemini-3-1-flash"),
-        ("render_image", "model_google-gemini-nano-banana-2-1", "model_google-gemini-3-1-flash"),
-        ("audio", "model_lyria-3-5", "model_lyria-3-pro"),
-        ("audio", "model_elevenlabs-tts-v4", "model_elevenlabs-tts-v3"),
-        ("edit3d", "model_tripo-retopology-v3", "model_tripo-retopology"),
-    ):
-        assert curated[lane].index(older) == curated[lane].index(newer) + 1, (lane, newer)
-    # Remesh offers Tripo Retopology v3 first; saved jobs on the older model keep their task.
+def test_remesh_offers_tripo_retopology_v3_first_and_keeps_the_older_one():
+    # Saved jobs on the older model keep their task.
     retopology_v3 = rec(
         "model_tripo-retopology-v3",
         "Tripo Retopology v3",
@@ -538,7 +628,7 @@ def _recorded(model_id):
     return catalog.ModelRecord.from_api(json.loads(path.read_text())["model"])
 
 
-def test_environment_lane_lists_only_verified_panorama_contracts_in_curated_order():
+def test_environment_lane_lists_only_verified_panorama_contracts_in_pinned_order():
     panoramas = [_recorded(model_id) for model_id in reversed(PANORAMA_MODELS)]
     lookalike = rec(
         "model_other-skybox", "Other Skybox", ["txt2img", "img2img"], ["sc:skybox", "skybox"]
@@ -546,8 +636,13 @@ def test_environment_lane_lists_only_verified_panorama_contracts_in_curated_orde
     records = RECORDS + panoramas + [lookalike]
     assert catalog.GENERATION_LANES[-1] == "panorama"
     assert catalog.lane_kind("panorama") == "image"
-    assert catalog.DEFAULT_MODELS["panorama"] == list(PANORAMA_MODELS)
+    assert catalog.PINNED_MODELS["panorama"] == list(PANORAMA_MODELS)
     assert ids(catalog.models_for_lane("panorama", records)) == list(PANORAMA_MODELS)
+    # Recommendations never reorder or extend the contract allowlist.
+    recommended = {"panorama": ["model_other-skybox", *reversed(PANORAMA_MODELS)]}
+    assert ids(catalog.models_for_lane("panorama", records, recommended=recommended)) == list(
+        PANORAMA_MODELS
+    )
     for record in panoramas:
         assert "panorama" in record.lanes
     assert "panorama" not in lookalike.lanes

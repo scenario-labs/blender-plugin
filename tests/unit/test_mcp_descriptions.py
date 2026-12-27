@@ -11,6 +11,9 @@ import pytest
 from scenario.core.ui.capability_status import UNACCEPTED_CAPABILITIES
 
 ROOT = Path(__file__).resolve().parents[2]
+# Claude Code shows the model this many characters of a description (components policy/mcp.md).
+DESCRIPTION_CUT = 2048
+HINTS = {"readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"}
 EXPECTED = {
     "tools_scenario": {
         "list_assets",
@@ -129,9 +132,45 @@ def property_names(node, assignments):
     return names
 
 
+def parameter_descriptions(node, assignments):
+    """Each top-level parameter's description in a literal properties node, "" when it has none."""
+    assert isinstance(node, ast.Dict)
+    found = {}
+    for key, value in zip(node.keys, node.values, strict=True):
+        if key is None:
+            found.update(parameter_descriptions(assignments[value.id], assignments))
+            continue
+        texts = [
+            text.value
+            for name, text in zip(value.keys, value.values, strict=True)
+            if isinstance(name, ast.Constant) and name.value == "description"
+        ]
+        found[ast.literal_eval(key)] = texts[0] if texts else ""
+    return found
+
+
+def contracts(module="tools_scenario"):
+    """What an agent reads for each tool: its description, then each parameter's description."""
+    assignments, calls = specs(module)
+    return {
+        call.args[0].value: "\n".join(
+            [
+                call.args[1].value,
+                *parameter_descriptions(call.args[2].args[0], assignments).values(),
+            ]
+        )
+        for call in calls
+    }
+
+
+def bare(schema):
+    """A parameter's schema without its description."""
+    return {key: value for key, value in schema.items() if key != "description"}
+
+
 @pytest.mark.parametrize("module", EXPECTED)
 def test_real_tool_descriptions_are_complete_static_contracts(module):
-    _, calls = specs(module)
+    assignments, calls = specs(module)
     names = []
     for call in calls:
         assert isinstance(call, ast.Call) and call.func.id == "ToolSpec"
@@ -140,9 +179,20 @@ def test_real_tool_descriptions_are_complete_static_contracts(module):
         name, description = name.value, description.value
         names.append(name)
         assert re.fullmatch(r"[a-z][a-z0-9_]*", name)
-        assert len(description) >= 120, name
-        assert all(label in description for label in ("Args:", "Returns:", "Example:")), name
+        assert 120 <= len(description) <= DESCRIPTION_CUT, name
+        # Parameters are described in inputSchema only, never in an Args: block.
+        assert "Args:" not in description, name
+        assert "Example:" in description, name
         assert description.count("Returns:") == 1, name  # One complete return contract.
+        assert re.search(r"^Returns:", description, re.MULTILINE), name
+        title = {keyword.arg: keyword.value for keyword in call.keywords}.get("title")
+        assert isinstance(title, ast.Constant) and title.value.strip(), name
+        hints = ast.literal_eval(call.args[4])
+        assert set(hints) == HINTS and all(type(v) is bool for v in hints.values()), name
+        assert not (hints["readOnlyHint"] and hints["destructiveHint"]), name
+        parameters = parameter_descriptions(call.args[2].args[0], assignments)
+        assert all(re.fullmatch(r"[a-z][a-z0-9_]*", key) for key in parameters), name
+        assert all(text.strip() for text in parameters.values()), name
         assert re.search(
             r"\n(?:Platform equivalent: [^\n]+|No platform equivalent)\.$", description
         )
@@ -187,15 +237,14 @@ def test_film_review_descriptions_name_every_pre_build_invalidation():
 
 
 def test_film_export_descriptions_state_the_destination_contract():
-    _, calls = specs("tools_scenario")
-    descriptions = {call.args[0].value: call.args[1].value for call in calls}
+    descriptions = contracts()
     assert "only inside the configured Output Folder" in descriptions["prepare_film_export"]
     assert "never overwritten" in descriptions["prepare_film_export"]
     assert (
         "obtain explicit approval before render_film_export" in descriptions["prepare_film_export"]
     )
     assert (
-        "approve the destination returned by prepare_film_export verbatim"
+        "Approve the destination returned by prepare_film_export verbatim"
         in descriptions["render_film_export"]
     )
     assert "own destination approval" in descriptions["film_export_review"]
@@ -209,14 +258,14 @@ def test_film_export_descriptions_state_the_destination_contract():
 
 def test_film_case_study_descriptions_state_the_archive_and_privacy_contract():
     _, calls = specs("tools_scenario")
-    descriptions = {call.args[0].value: call.args[1].value for call in calls}
+    descriptions = contracts()
     prepare = descriptions["prepare_film_case_study"]
     assert "only inside the configured Output Folder" in prepare
     assert "absolute new .zip path" in prepare and "never overwritten" in prepare
     assert "obtain explicit approval before export_film_case_study" in prepare
     assert "Nothing is written yet" in prepare
     approve = descriptions["export_film_case_study"]
-    assert "approve the destination returned by prepare_film_case_study verbatim" in approve
+    assert "Approve the destination returned by prepare_film_case_study verbatim" in approve
     assert "a destination still inside the Output Folder" in approve
     assert "no credentials, URLs, service identifiers or local paths" in approve
     assert "No upload, generation or spending" in approve
@@ -288,11 +337,14 @@ def test_organization_tools_review_before_one_unrepeated_write():
             "asset_organization_status",
         )
     }
-    assert annotations == {
-        "list_collections": {"readOnlyHint": True},
-        "prepare_asset_organization": {"readOnlyHint": True},
-        "apply_asset_organization": {"destructiveHint": True},
-        "asset_organization_status": {"readOnlyHint": True},
+    assert {
+        name: (hints["readOnlyHint"], hints["destructiveHint"])
+        for name, hints in annotations.items()
+    } == {
+        "list_collections": (True, False),
+        "prepare_asset_organization": (True, False),
+        "apply_asset_organization": (False, True),
+        "asset_organization_status": (True, False),
     }
     prepare = found["prepare_asset_organization"]
     for text in ("explicit approval", "uses no credits", "Blender Undo", "without sending it"):
@@ -344,9 +396,9 @@ def test_splat_options_match_the_reviewed_choices_everywhere():
         ast.literal_eval(key): ast.literal_eval(value)
         for key, value in zip(call.args[2].args[0].keys, call.args[2].args[0].values, strict=True)
     }
-    assert schema["splat_max_points"] == {"type": "integer", "enum": list(choices)}
-    assert schema["splat_axes"] == {"type": "string", "enum": list(axes)}
-    description = call.args[1].value
+    assert bare(schema["splat_max_points"]) == {"type": "integer", "enum": list(choices)}
+    assert bare(schema["splat_axes"]) == {"type": "string", "enum": list(axes)}
+    description = contracts()["prepare_result_application"]
     assert "1000000 (default)" in description
     # The documented defaults are the decoder's format conventions.
     assert FORMAT_AXES == {"spz": "OPENGL", "ply": "OPENCV", "splat": "OPENCV"}
@@ -364,13 +416,13 @@ def test_model_target_size_matches_the_validated_range_and_is_reported():
     from scenario.core.scene.placement import MAX_TARGET_SIZE_M, MIN_TARGET_SIZE_M
 
     _, calls = specs("tools_scenario")
-    descriptions = {call.args[0].value: call.args[1].value for call in calls}
+    descriptions = contracts()
     call = next(call for call in calls if call.args[0].value == "prepare_result_application")
     schema = {
         ast.literal_eval(key): ast.literal_eval(value)
         for key, value in zip(call.args[2].args[0].keys, call.args[2].args[0].values, strict=True)
     }
-    assert schema["target_size_m"] == {
+    assert bare(schema["target_size_m"]) == {
         "type": "number",
         "minimum": MIN_TARGET_SIZE_M,
         "maximum": MAX_TARGET_SIZE_M,
@@ -385,8 +437,7 @@ def test_model_target_size_matches_the_validated_range_and_is_reported():
 
 
 def test_panorama_lane_contract_is_described_where_agents_choose_and_spend():
-    _, calls = specs("tools_scenario")
-    descriptions = {call.args[0].value: call.args[1].value for call in calls}
+    descriptions = contracts()
     listing = descriptions["list_models"]
     assert "edit3d or panorama" in listing
     assert "contract with mode (GENERATE, FROM_IMAGE, HDRI or UPSCALE)" in listing
@@ -431,7 +482,7 @@ def test_prompt_estimates_offer_only_native_lanes_with_a_prompt_field():
 def test_workflow_step_tools_require_the_users_explicit_choice():
     assignments, calls = specs("tools_scenario")
     tools = {call.args[0].value: call for call in calls}
-    descriptions = {name: call.args[1].value for name, call in tools.items()}
+    descriptions = contracts()
     decide = descriptions["decide_workflow_step"]
     for text in (
         "Send one decision the user explicitly chose",
@@ -477,9 +528,9 @@ def test_workflow_step_tools_require_the_users_explicit_choice():
     ]
     assert schema["action"]["enum"] == ["approve", "select", "reject"]
     assert schema["selected_indices"]["items"] == {"type": "integer", "minimum": 0}
-    assert schema["expected_revision"] == {"type": "integer", "minimum": 0}
-    assert ast.literal_eval(tools["decide_workflow_step"].args[4]) == {"destructiveHint": True}
-    assert ast.literal_eval(tools["workflow_job_steps"].args[4]) == {"readOnlyHint": True}
+    assert bare(schema["expected_revision"]) == {"type": "integer", "minimum": 0}
+    assert ast.literal_eval(tools["decide_workflow_step"].args[4])["destructiveHint"] is True
+    assert ast.literal_eval(tools["workflow_job_steps"].args[4])["readOnlyHint"] is True
     assert ast.literal_eval(tools["workflow_job_steps"].args[2].args[1]) == [
         "context_id",
         "request_id",

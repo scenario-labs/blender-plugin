@@ -34,7 +34,7 @@ def test_deprecated_tag_names_successor():
     assert rec.lanes == {"3d"}
 
 
-def test_models_for_lane_orders_curated_first_and_drops_deprecated():
+def test_models_for_lane_orders_by_recommendation_then_name_and_drops_deprecated():
     records = [
         ModelRecord.from_api({"id": "model_zeta", "name": "Zeta", "capabilities": ["txt2img"]}),
         ModelRecord.from_api(
@@ -58,9 +58,10 @@ def test_models_for_lane_orders_curated_first_and_drops_deprecated():
         ),
     ]
     image = [r.id for r in models_for_lane("image", records)]
-    assert image[0] == "model_google-gemini-3-1-flash"
-    assert "model_old" not in image and "model_video" not in image
-    assert image[-1] == "model_zeta"
+    assert image == ["model_google-gemini-3-1-flash", "model_patina", "model_zeta"]
+    recommended = {"image": ["model_old", "model_zeta"]}
+    image = [r.id for r in models_for_lane("image", records, recommended=recommended)]
+    assert image == ["model_zeta", "model_google-gemini-3-1-flash", "model_patina"]
     assert [r.id for r in models_for_lane("material", records)] == ["model_patina"]
     assert [r.id for r in models_for_lane("video", records)] == ["model_video"]
 
@@ -109,6 +110,11 @@ def test_materials_lane_lists_patina_then_scenario_texture_then_other_texture_mo
         "model_brick-texture",
         "model_ideogram-v4-tiling",
     ]
+    # Recommendations by capability do not single out texture models: the pins stay.
+    recommended = {"material": ["model_ideogram-v4-tiling"], "image": ["model_gemini"]}
+    assert [r.id for r in models_for_lane("material", records, recommended=recommended)] == (
+        material
+    )
     render = [r.id for r in models_for_lane("render_image", records)]
     assert render == ["model_gemini"]
     # Like PATINA, texture models stay in the Image lane.

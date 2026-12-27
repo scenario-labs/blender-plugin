@@ -68,4 +68,22 @@ explicit invocation guards on both agents, and the Codex instruction byte limit.
 Run the regression suite with
 `uv run --no-project --python 3.12 scripts/agents/validate-skills.py --test`.
 
+## Published skills
+
+`skills/<name>/SKILL.md` at the repository root holds the skills published to
+users of the extension; the skills CLI reads that folder:
+`npx skills add scenario-labs/blender-plugin --skill scenario-blender`.
+`scenario-blender` teaches the [local MCP server](../MCP.md): keep its tool names
+and parameters in step with that reference. The other skills it names stay in
+[scenario-labs/skills](https://github.com/scenario-labs/skills).
+
+Maintainer skills in `.agents/skills/` serve work on this repository, with
+`.claude/` links and command contracts. A published skill serves an agent in a
+user's Blender session: it gets no link, is not loaded in this checkout and takes
+neither `argument-hint` nor `disable-model-invocation`. The validator above holds
+both folders to the same pinned reference validation. Published skills are MIT,
+recorded in `REUSE.toml`, while the extension is GPL-3.0-or-later. The two local
+maintainer commands set `metadata.internal`, so the skills CLI lists only the
+published skills.
+
 Handbook work follows [documentation builds](../../CONTRIBUTING.md#documentation-builds).

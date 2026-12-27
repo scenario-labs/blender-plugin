@@ -45,11 +45,11 @@ Install from the official extension repository so that Blender can offer updates
    Repository** and enter `https://blender.scenario.com/repo/index.json`.
 3. Find Scenario in Get Extensions and install it. It appears as "Scenario" in
    Blender's Add-ons list.
-4. In Scenario, open Organization settings > API Keys > Add API Key and follow
-   the instructions to obtain the key and secret.
-5. Open Edit > Preferences > Add-ons > Scenario. Leave **Credentials** set to
-   **Saved in Blender**, paste the key and secret, then press **Test connection**.
-   Choose an Output Folder for generated files.
+4. Open Edit > Preferences > Add-ons > Scenario, press **Sign in with Scenario**
+   and finish in your web browser. Choose an Output Folder for generated files.
+5. To use an API key instead, open Organization settings > API Keys > Add API Key
+   in Scenario to obtain a key and secret. Set **Credentials** to **Saved in
+   Blender**, paste the key and secret, then press **Test connection**.
 
 To install from a ZIP instead, download `scenario-<version>.zip` from the
 [releases page](https://github.com/scenario-labs/blender-plugin/releases) and keep
@@ -73,7 +73,7 @@ releases from 0.10.0 on.
 A ZIP copy lives in Blender's local repository and does not update itself. Keep
 updating it with **Install from Disk**, followed by a restart, or switch to the
 repository: uninstall the ZIP copy first, install Scenario from the repository,
-then enter your key and secret again. Uninstalling deletes the ZIP copy's storage,
+then sign in or enter your key and secret again. Uninstalling deletes the ZIP copy's storage,
 including its stored jobs and the media that the video, sound and Film review
 strips Scenario added play from; past generations remain available under
 **Project history (cloud)** in Generations. Never keep both copies installed. Read
@@ -153,6 +153,17 @@ security controls and headless configuration. The headless entry point is:
 ```sh
 blender --background scene.blend --command scenario_blender
 ```
+
+The [`scenario-blender` skill](skills/scenario-blender/SKILL.md) teaches an agent
+this server's tools, quotes and approvals. Install it with the
+[skills CLI](https://github.com/vercel-labs/skills):
+
+```sh
+npx skills add scenario-labs/blender-plugin --skill scenario-blender
+```
+
+The other skills it names, such as `scenario`, come from
+[scenario-labs/skills](https://github.com/scenario-labs/skills#install).
 
 ### Authentication
 
@@ -234,7 +245,8 @@ channel (support@scenario.com), not necessarily the same licence.
   package `com.scenarioinc.scenario`. Scenario for Unity is MIT-licensed; this
   extension is GPL-3.0-or-later because Blender add-ons that import bpy must be
   GPL-compatible.
-- [Scenario skills for agents](https://github.com/scenario-labs/skills) (MIT).
+- [Scenario skills for agents](https://github.com/scenario-labs/skills) (MIT). The
+  `scenario-blender` skill is [published from this repository](#agents-mcp).
 - The [Scenario MCP server](https://mcp.scenario.com) provides Scenario tools
   outside Blender. The [MCP guide](docs/MCP.md#local-server-and-mcpscenariocom)
   explains how it relates to this extension's local server.
@@ -250,6 +262,8 @@ and the extension manifest declare GPL-3.0-or-later, and the extension ZIP
 includes the same GPL text. Bundled dependencies, adopted sources and assets
 retain their original licences and notices; see the
 [SDK bundle](docs/SDK_BUNDLE.md) and [source adoption](docs/STUDIO_ADOPTION.md).
+The published agent skills in `skills/` are MIT-licensed; see
+[LICENSES/MIT.txt](LICENSES/MIT.txt).
 The [bundled icon notice](scenario/icons/README.md) records the generator, the
 font option and the icons' first-party design origin. Scenario Inc. made the
 exploration gallery covers (`docs/images/exploration-*.png`) and also publishes

@@ -180,7 +180,7 @@ def modality_for_lane(lane):
 
 
 def candidate_records(modality):
-    """Every visible catalog model of a modality (LoRAs and deprecated out), plus the lane lists (curated first)."""
+    """Every visible catalog model of a modality (LoRAs and deprecated out), plus the lane lists (in lane order)."""
     records = [
         r
         for r in runtime.state.records.values()

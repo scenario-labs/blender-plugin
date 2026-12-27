@@ -338,9 +338,8 @@ class StopDownloadTests(unittest.TestCase):
             try:
                 return real(request_id, expected_revision=expected_revision, cancel=cancel)
             except results.DownloadCanceled:
-                raise results.ResultError(
-                    "Result download did not complete; review saved files before retrying"
-                ) from None
+                # A failure whose cause has no display-safe text.
+                raise results.DownloadFailed() from None
 
         self.enterContext(patch.object(coordinator, "download_results", coincidental))
         request_id, _ = self.downloading()

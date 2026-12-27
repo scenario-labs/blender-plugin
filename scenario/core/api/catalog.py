@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Scenario Inc.
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Model records, schema hints, lane filtering and curated ordering.
+"""Model records, schema hints, lane filtering and ordering.
 
 Service reads and connection-local caches belong to SDKCatalog.
 """
@@ -36,88 +36,21 @@ PATINA_MODELS = ("model_patina-material", "model_patina", "model_patina-material
 # so a new texture model appears there without a plugin release.
 TEXTURE_TAG = "sc:texture"
 TEXTURE_CAPS = {"txt2img", "img2img"}
-DEFAULT_MODELS = {
-    "image": [
-        "model_openai-gpt-image-2-5-sunburst",
-        "model_google-gemini-nano-banana-2-1",
-        "model_google-gemini-3-1-flash",
-        "model_bytedance-seedream-5-0-pro",
-        "model_bytedance-seedream-5-0-lite",
-        "model_z-image",
-    ],
-    "video": [
-        "model_bytedance-seedance-2-5",
-        "model_veo3-1",
-        "model_kling-v3-omni-video",
-    ],
-    "3d": [
-        "model_tripo-p2-text-to-3d",
-        "model_meshy-7-1-txt23d",
-        "model_rodin-hyper3d-v2-5-text-to-3d",
-        "model_tripo-p2-image-to-3d",
-        "model_tripo-v3-1-image-to-3d",
-        "model_meshy-7-1-img23d",
-        "model_hunyuan-3d-pro-3-1-i23d",
-        "model_rodin-hyper3d-v2-5",
-        "model_meshy-7-1-multi-image-to-3d",
-        "model_tripo-v3-1-multiview-to-3d",
-        "model_hunyuan-3d-pro-3-1-multiview",
-    ],
-    # PATINA's PBR sets first, then Scenario Texture; other texture models follow by name.
+# Models that lead their lane whatever Scenario recommends. Other lanes follow Scenario's
+# recommendations (RECOMMENDED_LANES), then list the rest by name.
+PINNED_MODELS = {
+    # PATINA returns full PBR sets the plugin applies as a material, then Scenario Texture;
+    # other texture models follow by name.
     "material": [*PATINA_MODELS, "model_scenario-texture"],
-    "audio": [
-        "model_elevenlabs-music-v2-5",
-        "model_lyria-3-5",
-        "model_lyria-3-pro",
-        "model_ace-step-1-5-quality-text-to-music",
-        "model_minimax-music-3-0",
-        "model_elevenlabs-tts-v4",
-        "model_elevenlabs-tts-v3",
-        "model_google-gemini-3-8-flash-tts",
-        "model_elevenlabs-sound-effects-v2",
-        "model_sonilo-v1-1-text-to-sound-effects",
-        "model_sonilo-v1-1-video-to-sound-effects",
-    ],
-    # The image edit models take a reference image and a look prompt; GPT Image 2.5 Sunburst comes first
-    # (product decision).
-    "render_image": [
-        "model_openai-gpt-image-2-5-sunburst",
-        "model_google-gemini-nano-banana-2-1",
-        "model_google-gemini-3-1-flash",
-        "model_bytedance-seedream-5-0-pro",
-        "model_bfl-flux-3-image",
-        "model_bfl-flux-2-max-editing",
-        "model_bfl-flux-2-pro-editing",
-        "model_qwen-image-edit-2511",
-        "model_microsoft-mai-image-2-5-pro-edit",
-        "model_xai-grok-imagine-image-2-0",
-        "model_z-image",
-    ],
-    # the video models that accept a reference video (and images) to re-render
-    "render_video": [
-        "model_bytedance-seedance-2-5",
-        "model_minimax-h3",
-        "model_bytedance-seedance-2-0-mini",
-        "model_runway-aleph-2",
-        "model_alibaba-happy-horse-video-editing",
-        "model_google-omni-1-1-flash-edit",
-        "model_xai-grok-edit-video",
-        "model_bfl-flux-3-extend",
-    ],
-    "edit3d": [
-        "model_meshy-7-retexture",
-        "model_scenario-claude-opus-5-5-3d",
-        "model_tripo-retopology-v3",
-        "model_tripo-retopology",
-        "model_meshy-rigging",
-        "model_meshy-animation",
-        "model_meshy-uv-unwrap",
-        "model_tripo-segmentation-v2",
-    ],
     # The Environment lane lists only models with a verified panorama contract.
     # They also keep their capability lanes (Image, Render Image) unchanged.
     "panorama": list(PANORAMA_MODELS),
 }
+# The capabilities each lane asks Scenario's model recommendations for. Materials and Environment
+# keep their pins: recommendations by capability do not single out texture or panorama models.
+RECOMMENDED_LANES = {lane: tuple(sorted(caps)) for lane, caps in LANE_CAPS.items()}
+# Recommended models of each lane whose descriptions the catalog warm-up reads.
+WARM_RECOMMENDED = 5
 RENDER_LANES = ("render_image", "render_video")
 # The kind of asset each lane produces (image / video / 3d / material / audio). One source of truth.
 LANE_KIND = {
@@ -512,10 +445,57 @@ def trained_models(private_records, public_records):
     return result
 
 
-def models_for_lane(lane, records):
-    """Filter records usable in `lane`, trained and deprecated models removed, curated first."""
-    curated = DEFAULT_MODELS.get(lane, [])
-    rank = {model_id: index for index, model_id in enumerate(curated)}
+def current_model(model_id, retired):
+    """The model that now stands for `model_id`, following `retired` replacements, or None.
+
+    `retired` maps a retired model ID to the replacement Scenario named, or None.
+    A retirement without a replacement, or a cycle of them, leaves no model.
+    """
+    seen = set()
+    while model_id in retired:
+        if model_id in seen:
+            return None
+        seen.add(model_id)
+        model_id = retired[model_id]
+        if model_id is None:
+            return None
+    return model_id
+
+
+def replace_retired(model_ids, retired):
+    """Model IDs with each retired model replaced in its place, each model once."""
+    current = (current_model(model_id, retired) for model_id in model_ids)
+    return list(dict.fromkeys(model_id for model_id in current if model_id is not None))
+
+
+def pinned_models(retired=None):
+    """Every lane's pinned model IDs, a retired one replaced in its place, each once."""
+    return replace_retired(
+        (model_id for pins in PINNED_MODELS.values() for model_id in pins), retired or {}
+    )
+
+
+def lane_order(lane, retired=None, recommended=None):
+    """Model IDs that lead `lane`, in order: its pins, then Scenario's recommendations.
+
+    `retired` maps a retired model ID to its replacement or None; a retired pin's
+    replacement takes its place. `recommended` maps a lane to the model IDs
+    Scenario recommends for it, best first; without them, the lane keeps its pins.
+    """
+    pins = replace_retired(PINNED_MODELS.get(lane, []), retired or {})
+    ranked = (recommended or {}).get(lane, ()) if lane in RECOMMENDED_LANES else ()
+    return list(dict.fromkeys([*pins, *ranked]))
+
+
+def models_for_lane(lane, records, retired=None, recommended=None):
+    """Filter records usable in `lane`, trained and deprecated models removed.
+
+    The lane_order models lead, the others follow by name: with no
+    recommendation, pins first and then names.
+    """
+    rank = {
+        model_id: index for index, model_id in enumerate(lane_order(lane, retired, recommended))
+    }
     usable = [
         r
         for r in records
@@ -531,13 +511,23 @@ def models_for_lane(lane, records):
     return sorted(usable, key=lambda r: (rank.get(r.id, len(rank)), r.name.lower()))
 
 
+def recommended_warmup(records, recommended, count=WARM_RECOMMENDED):
+    """IDs of the first `count` recommended models each recommending lane lists, each once."""
+    ids = []
+    for lane in RECOMMENDED_LANES:
+        ranked = set((recommended or {}).get(lane, ()))
+        listed = [r.id for r in models_for_lane(lane, records, recommended=recommended)]
+        ids.extend([model_id for model_id in listed if model_id in ranked][:count])
+    return list(dict.fromkeys(ids))
+
+
 def edit3d_task(task_id):
     return next((t for t in EDIT3D_TASKS if t[0] == task_id), EDIT3D_TASKS[-1])
 
 
-def edit3d_models(task_id, records):
-    """Models for one task, best first; ALL lists every 3d23d and text-to-motion model, curated first."""
-    usable = models_for_lane("edit3d", records)
+def edit3d_models(task_id, records, retired=None, recommended=None):
+    """Models for one task, best first; ALL lists every 3d23d and text-to-motion model in lane order."""
+    usable = models_for_lane("edit3d", records, retired, recommended)
     if task_id == "ALL":
         return usable
     wanted = list(edit3d_task(task_id)[3])

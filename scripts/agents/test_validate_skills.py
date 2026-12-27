@@ -212,6 +212,35 @@ class CommandValidationTests(unittest.TestCase):
             )
             assert validator.check(self.root)
 
+    def test_published_skills_are_validated(self) -> None:
+        """A skill published in skills/ passes strict validation and gets no agent link."""
+        folder = self.root / "skills/published-example"
+        folder.mkdir(parents=True)
+        skill = folder / "SKILL.md"
+        content = (
+            "---\nname: published-example\ndescription: Published skill.\n"
+            "license: MIT\n---\nInstructions.\n"
+        )
+        skill.write_text(content)
+        assert not validator.check(self.root, sync=True)
+        assert not (self.root / ".claude/skills/published-example").exists()
+        for old, new in (
+            ("name: published-example", "name: other-name"),
+            ("description: Published skill.", "description: ''"),
+            ("license: MIT", "argument-hint: value"),
+            ("license: MIT", "disable-model-invocation: true"),
+            ("---\nname", "name"),
+        ):
+            with self.subTest(new=new):
+                skill.write_text(content.replace(old, new))
+                assert validator.check(self.root)
+        skill.unlink()
+        assert validator.check(self.root)
+        folder.rmdir()
+        (self.root / "source").mkdir()
+        folder.symlink_to(self.root / "source")
+        assert validator.check(self.root)
+
     def test_regular_commands_are_preserved(self) -> None:
         """Sync refuses to overwrite a user's regular command file."""
         target = self.root / ".claude/commands/example.md"

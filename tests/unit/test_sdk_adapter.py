@@ -18,13 +18,17 @@ from scenario.core.api.sdk_adapter import (
     ESTIMATE_STARTED_JOB,
     LOOP_NODE_FIELDS,
     MODEL_BULK_LIMIT,
+    MODEL_ID_LIMIT,
     NON_LOOP_NODE_TYPES,
     READ_RETRIES,
+    RECOMMENDATION_LIMIT,
     AdapterError,
     AdapterStatusError,
     AdapterUnavailable,
+    AdapterUnreachable,
     Credentials,
     EstimateStartedJob,
+    ModelRetired,
     SDKAdapter,
     model_identifiers,
     workflow_loop_steps,
@@ -1270,6 +1274,195 @@ def test_inaccessible_model_reads_are_unavailable_with_safe_text(adapter, status
     assert isinstance(error.value, AdapterError)
     assert len(calls) == 1
     assert dict(calls[0].url.params) == ({"projectId": project} if project else {})
+    for again in (copy.copy(error.value), pickle.loads(pickle.dumps(error.value))):
+        assert type(again) is AdapterUnavailable
+        assert (again.status, str(again)) == (status, str(error.value))
+
+
+RETIRED_REASON = "Fixture Model 1 has been retired. Use Fixture Model 2 (fixture-model-2) instead."
+
+
+@pytest.mark.parametrize("project", [None, "selected-project"])
+def test_retired_model_read_names_a_valid_replacement_and_nothing_else(adapter, project):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(
+            410,
+            json={
+                "reason": RETIRED_REASON,
+                "details": {
+                    "modelId": "fixture-model-1",
+                    "replacementModelId": "fixture-model-2",
+                    "note": "private-detail",
+                },
+            },
+        )
+
+    with pytest.raises(ModelRetired) as error:
+        adapter(handler, project_id=project).model("fixture-model-1")
+    retired = error.value
+    assert isinstance(retired, AdapterUnavailable) and isinstance(retired, AdapterError)
+    assert (retired.status, retired.model_id, retired.replacement) == (
+        410,
+        "fixture-model-1",
+        "fixture-model-2",
+    )
+    assert str(retired) == "Scenario retired this model; use fixture-model-2 instead (HTTP 410)"
+    assert "Fixture Model" not in str(retired) and "private-detail" not in str(retired)
+    # A retirement is final: one request, no read retries.
+    assert len(calls) == 1
+    assert dict(calls[0].url.params) == ({"projectId": project} if project else {})
+    for again in (copy.copy(retired), pickle.loads(pickle.dumps(retired))):
+        assert type(again) is ModelRetired
+        assert (again.status, again.model_id, again.replacement, str(again)) == (
+            410,
+            "fixture-model-1",
+            "fixture-model-2",
+            str(retired),
+        )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"reason": RETIRED_REASON},
+        {"reason": RETIRED_REASON, "details": None},
+        {"reason": RETIRED_REASON, "details": ["fixture-model-2"]},
+        {"reason": RETIRED_REASON, "details": {"modelId": "fixture-model-1"}},
+        {"details": {"replacementModelId": None}},
+        {"details": {"replacementModelId": 17}},
+        {"details": {"replacementModelId": ""}},
+        {"details": {"replacementModelId": " fixture-model-2"}},
+        {"details": {"replacementModelId": "fixture model 2"}},
+        {"details": {"replacementModelId": "../fixture-model-2"}},
+        {"details": {"replacementModelId": "fixture-model-2?x=1"}},
+        {"details": {"replacementModelId": "fixture-\u202emodel-2"}},
+        {"details": {"replacementModelId": "fixture-model-2\n" + RETIRED_REASON}},
+        {"details": {"replacementModelId": "m" * (MODEL_ID_LIMIT + 1)}},
+        {"details": {"replacementModelId": "fixture-model-1"}},
+        RETIRED_REASON,
+    ],
+)
+def test_retired_model_read_drops_a_missing_or_malformed_replacement(adapter, body):
+    def handler(request):
+        if isinstance(body, str):
+            return httpx.Response(410, text=body)
+        return httpx.Response(410, json=body)
+
+    with pytest.raises(ModelRetired) as error:
+        adapter(handler).model("fixture-model-1")
+    assert error.value.model_id == "fixture-model-1"
+    assert error.value.replacement is None
+    assert str(error.value) == "Scenario retired this model (HTTP 410)"
+
+
+def test_longest_replacement_identifier_is_kept(adapter):
+    replacement = "m" * MODEL_ID_LIMIT
+    client = adapter(
+        lambda request: httpx.Response(410, json={"details": {"replacementModelId": replacement}})
+    )
+    with pytest.raises(ModelRetired) as error:
+        client.model("fixture-model-1")
+    assert error.value.replacement == replacement
+
+
+def test_retired_status_from_other_reads_keeps_the_generic_error(adapter):
+    gone = {"details": {"replacementModelId": "fixture-model-2"}}
+    for method in ("workflow", "asset", "job"):
+        client = adapter(lambda request: httpx.Response(410, json=gone))
+        with pytest.raises(AdapterError, match="HTTP 410") as error:
+            getattr(client, method)("fixture-record")
+        assert not isinstance(error.value, AdapterUnavailable)
+
+
+@pytest.mark.parametrize("project", [None, "selected-project"])
+def test_recommended_models_read_one_public_page_in_scope(adapter, project):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        rows = [{"id": "model-b", "name": "B"}, {"id": "model-a"}, {"id": "model-b"}]
+        return httpx.Response(200, json={"models": rows, "nextToken": "model-c"})
+
+    client = adapter(handler, project_id=project)
+    assert client.recommended_models(("video2video", "img2video", "video2video")) == [
+        "model-b",
+        "model-a",
+    ]
+    assert len(calls) == 1
+    params = dict(calls[0].url.params)
+    assert (calls[0].method, calls[0].url.path) == ("GET", "/v1/recommendations/models")
+    assert params == {
+        "capabilities": "video2video,img2video",
+        "limit": str(RECOMMENDATION_LIMIT),
+        "privacy": "public",
+        **({"projectId": project} if project else {}),
+    }
+
+
+@pytest.mark.parametrize(
+    "capabilities,limit",
+    [
+        ("txt2img", 30),
+        ([], 30),
+        (["txt2img,img2img"], 30),
+        (["TXT2IMG"], 30),
+        ([17], 30),
+        ([{"txt2img": 1}], 30),
+        ([f"cap{index}" for index in range(9)], 30),
+        (["txt2img"], 0),
+        (["txt2img"], RECOMMENDATION_LIMIT + 1),
+        (["txt2img"], 10.0),
+        (["txt2img"], True),
+    ],
+)
+def test_invalid_recommendation_requests_are_never_sent(adapter, capabilities, limit):
+    calls = []
+    client = adapter(lambda request: calls.append(request) or httpx.Response(200, json={}))
+    with pytest.raises(ValueError):
+        client.recommended_models(capabilities, limit=limit)
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"models": None},
+        {"models": {"id": "model-a"}},
+        {"models": [{"id": "model-a"}] * 3},
+        {"models": ["model-a"]},
+        {"models": [{"name": "model-a"}]},
+        {"models": [{"id": "bad/id"}]},
+        {"models": [{"id": "model\u202ea"}]},
+        {"models": [{"id": "m" * (MODEL_ID_LIMIT + 1)}]},
+    ],
+)
+def test_malformed_recommendations_fail_whole(adapter, body):
+    client = adapter(lambda request: httpx.Response(200, json=body))
+    with pytest.raises(AdapterError, match="invalid recommendation list"):
+        client.recommended_models(["txt2img"], limit=2)
+
+
+@pytest.mark.parametrize("failure", [429, 500, 503, "timeout"])
+def test_recommendation_failures_make_one_sanitized_attempt(adapter, failure):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        if failure == "timeout":
+            raise httpx.ReadTimeout("selected-secret detail", request=request)
+        return httpx.Response(
+            failure, json={"error": "selected-secret"}, headers={"Retry-After": "0"}
+        )
+
+    with pytest.raises(AdapterError) as error:
+        adapter(handler).recommended_models(["txt2img"])
+    assert "selected-secret" not in str(error.value)
+    assert isinstance(error.value, AdapterUnreachable if failure == "timeout" else AdapterError)
+    assert len(calls) == 1
 
 
 @pytest.mark.parametrize("status", [401, 429, 500])

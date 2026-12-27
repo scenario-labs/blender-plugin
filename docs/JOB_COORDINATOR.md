@@ -540,7 +540,7 @@ identical asset names in separate requests cannot overwrite each other.
 retrieves each unfinished asset but
 [on-demand copies](RESULT_TRANSFERS.md#glb-format-copies-on-demand) again for a
 fresh signed URL. Identity, MIME and size must still match the manifest, apart from
-[legacy OBJ/MTL byte counts](RESULT_TRANSFERS.md#legacy-obj-and-mtl-byte-counts).
+[advisory byte counts](RESULT_TRANSFERS.md#advisory-result-byte-counts).
 A saved known texture role must match too.
 An unclassified/legacy result remains unclassified even if a fresh response
 supplies a role; that does not rewrite its manifest or grant material semantics.

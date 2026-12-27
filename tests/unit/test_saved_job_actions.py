@@ -752,7 +752,7 @@ def test_native_recovery_actions_match_the_mcp_action_names():
     assert not sja.NATIVE_ONLY & set(schema["action"]["enum"])
     description, _ = _mcp_spec("job_status")
     mapping = re.search(r"actions name explicit follow-ups[^.]*\.", description).group(0)
-    assert "cancel_prepared maps to the cancel_prepared_job tool" in mapping
+    assert "cancel_prepared maps to cancel_prepared_job (catalog)" in mapping
     named = re.search(r"; (.+) map to recover_local_job", mapping).group(1)
     assert re.split(r", | and ", named) == control
 
@@ -895,7 +895,7 @@ def test_camera_background_and_image_plane_controls_follow_their_projected_resul
     # Agents prepare the same reviews under purposes of the same names.
     schema = ast.literal_eval(_mcp_spec("prepare_result_application")[1])
     assert {"camera_background", "image_plane"} <= set(schema["purpose"]["enum"])
-    assert schema["plane_unlit"] == {"type": "boolean"}
+    assert schema["plane_unlit"]["type"] == "boolean"
     description, _ = _mcp_spec("job_status")
     assert "camera_background and image_plane offer" in description
 

@@ -372,7 +372,8 @@ def test_manifest_is_immutable_and_changed_provider_metadata_is_rejected(setup):
     count = len(calls)
     assert coordinator.load_results("request", expected_revision=manifest.revision) == manifest
     assert len(calls) == count
-    assets["asset-one"]["properties"]["size"] += 1
+    # An image's size may change once Scenario signs it; its type may not.
+    assets["asset-one"]["mimeType"] = "image/jpeg"
     with pytest.raises(ResultError):
         coordinator.download_results("request", expected_revision=manifest.revision)
     assert store.get("request").results == manifest.results
@@ -862,6 +863,51 @@ def test_legacy_mesh_resume_corrects_only_local_size_and_keeps_prior_receipt(
     assert all(path.read_bytes() == DATA for path in verified.paths)
 
 
+@pytest.mark.parametrize("mime", ["image/png", "video/mp4", "audio/mpeg"])
+def test_signed_output_downloads_with_its_served_size(setup, monkeypatch, mime):
+    """Scenario's C2PA signature makes the served file larger than properties.size."""
+    import io
+    from unittest.mock import Mock
+
+    from scenario.core.jobs import transfers
+
+    coordinator, store, current, _, assets, _, calls, _ = setup
+    for asset in assets.values():
+        asset["mimeType"] = mime
+        asset["properties"]["size"] = len(DATA) - 5  # the unsigned source's size
+    declared = True
+
+    class Response(io.BytesIO):
+        status = 200
+
+        def getheader(self, key, default=None):
+            if key == "Content-Length" and declared:
+                return str(len(DATA))
+            return default
+
+    connection = Mock()
+    connection.getresponse.side_effect = lambda: Response(DATA)
+    monkeypatch.setattr(transfers.http.client, "HTTPSConnection", Mock(return_value=connection))
+    coordinator._results._downloader = ResultDownloader(
+        StoragePolicy(frozenset({"storage.example.invalid"})), online_access=lambda: True
+    )
+    # Without the response's own byte count, a size that differs is never trusted.
+    declared = False
+    with pytest.raises(ResultError):
+        coordinator.download_results("request", expected_revision=current.revision)
+    failed = store.get("request")
+    assert failed.state == JobState.DOWNLOAD_FAILED
+    assert all(item.receipt is None for item in failed.results)
+    declared = True
+    ready = coordinator.download_results("request", expected_revision=failed.revision)
+    assert ready.state == JobState.READY
+    assert all(item.asset.expected_size == len(DATA) for item in ready.results)
+    assert all(item.receipt.size == len(DATA) for item in ready.results)
+    assert all(call.method == "GET" for call in calls)
+    verified = coordinator.verify_results("request", expected_revision=ready.revision)
+    assert all(path.read_bytes() == DATA for path in verified.paths)
+
+
 class OriginalDownloader(ResultDownloader):
     """Record each destination and byte cap without contacting storage."""
 
@@ -882,6 +928,7 @@ class OriginalDownloader(ResultDownloader):
         max_bytes=None,
         cancel=None,
         partial=None,
+        allow_size_mismatch=False,
     ):
         self._policy.destination(url)
         self.calls.append((url, name, expected_size, max_bytes))

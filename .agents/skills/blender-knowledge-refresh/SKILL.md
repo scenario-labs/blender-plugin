@@ -4,6 +4,7 @@ description: "Use when asked to run the per-version documentation refresh: revie
 disable-model-invocation: true
 metadata:
   claude-command: "knowledge-refresh"
+  internal: "true"
 ---
 
 Run the [release refresh](../../../docs/maintenance/knowledge.md#release-refresh)

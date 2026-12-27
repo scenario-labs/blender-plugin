@@ -42,6 +42,7 @@ class Downloads(ResultDownloader):
         max_bytes=None,
         cancel=None,
         partial=None,
+        allow_size_mismatch=False,
     ):
         self._policy.destination(url)
         data = FILES.get(url.split("/")[3], DATA)

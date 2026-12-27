@@ -243,7 +243,7 @@
     {
       "name": "select_objects",
       "title": "Select Objects",
-      "description": "Replace the selection in the current view layer with the named Blender objects.\nReturns: selected, missing (not in the file) and not_in_view_layer (in the file, outside the current view layer, so not selected) name lists. A selected object becomes active; do not rely on array order to choose it.\nExample: {\"names\": [\"Cube\"]}.\nPrefer scene_summary to verify names and the existing selection before changing it.\nNo platform equivalent.",
+      "description": "Replace the selection in the current view layer with the named Blender objects.\nReturns: selected, missing (not in the file) and not_in_view_layer (in the file, outside the view layer) name lists. A selected object becomes active; do not rely on array order to choose it.\nExample: {\"names\": [\"Cube\"]}.\nPrefer scene_summary to verify names and the existing selection before changing it.\nNo platform equivalent.",
       "inputSchema": {
         "type": "object",
         "properties": {

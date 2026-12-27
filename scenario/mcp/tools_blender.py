@@ -939,7 +939,7 @@ SPECS = (
         "select_objects",
         (
             "Replace the selection in the current view layer with the named Blender objects.\n"
-            "Returns: selected, missing (not in the file) and not_in_view_layer (in the file, outside the current view layer, so not selected) name lists. A selected object becomes active; do not rely on array order to choose it.\n"
+            "Returns: selected, missing (not in the file) and not_in_view_layer (in the file, outside the view layer) name lists. A selected object becomes active; do not rely on array order to choose it.\n"
             'Example: {"names": ["Cube"]}.\n'
             "Prefer scene_summary to verify names and the existing selection before changing it.\n"
             "No platform equivalent."

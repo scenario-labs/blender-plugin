@@ -15,6 +15,10 @@ import sys
 import urllib.error
 import urllib.request
 
+# The server is on this computer. The default opener would send these requests to an
+# HTTP proxy set in the environment or, on macOS and Windows, in the system settings.
+_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
 
 def forward(url, message, timeout=300):
     data = json.dumps(message).encode("utf-8")
@@ -28,7 +32,7 @@ def forward(url, message, timeout=300):
         },
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _DIRECT.open(req, timeout=timeout) as resp:
             body = resp.read()
             return json.loads(body) if body else None
     except urllib.error.HTTPError as err:

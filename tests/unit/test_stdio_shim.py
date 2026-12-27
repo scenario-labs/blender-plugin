@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import http.server
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -53,3 +54,35 @@ def test_shim_round_trips_requests_and_skips_notifications(extra):
         assert proc.returncode == 0
     finally:
         server.shutdown()
+
+
+def test_shim_reaches_blender_directly_when_a_proxy_is_configured():
+    proxied = []
+
+    class Proxy(_Stub):
+        def do_POST(self):
+            proxied.append(self.path)
+            self.send_error(502)
+
+    servers = [http.server.HTTPServer(("127.0.0.1", 0), handler) for handler in (_Stub, Proxy)]
+    for server in servers:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    blender, proxy = servers
+    # Python also reads the system's proxy settings on macOS and Windows.
+    env = {name: value for name, value in os.environ.items() if not name.lower().endswith("_proxy")}
+    env["http_proxy"] = f"http://127.0.0.1:{proxy.server_port}"
+    try:
+        proc = subprocess.run(
+            [sys.executable, str(SHIM), "--url", f"http://127.0.0.1:{blender.server_port}/mcp"],
+            input='{"jsonrpc":"2.0","id":1,"method":"ping"}\n',
+            capture_output=True,
+            text=True,
+            timeout=20,
+            env=env,
+        )
+        assert proxied == []
+        assert json.loads(proc.stdout)["result"] == {"echo": "ping"}
+    finally:
+        for server in servers:
+            server.shutdown()
+            server.server_close()

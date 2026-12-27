@@ -46,3 +46,22 @@ updates:
     labels: ["dependencies", "area:ci"]
     commit-message:
       prefix: "ci(deps)"
+  # Python development tools. The packages bundled in the extension follow docs/SDK_BUNDLE.md.
+  - package-ecosystem: "uv"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      python:
+        patterns: ["*"]
+    ignore:
+      # Bundled wheels: updated by hand with their lock and notices.
+      - dependency-name: "scenario-sdk"
+      - dependency-name: "httpx"
+      # Its pin and [tool.ruff].required-version must change together.
+      - dependency-name: "ruff"
+    labels: ["dependencies", "area:tooling"]
+    commit-message:
+      prefix: "chore(deps)"

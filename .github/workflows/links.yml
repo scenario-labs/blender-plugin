@@ -38,7 +38,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version-file: pyproject.toml
+          version-file: .tool-versions
           enable-cache: false
       - name: Select repository Markdown inputs
         run: uv run --no-project --no-env-file python tools/link_inventory.py --output workdir/link-check/inputs.txt

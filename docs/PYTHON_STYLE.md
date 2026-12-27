@@ -9,8 +9,9 @@ matching the Python version used by Blender 5.0.1.
 
 ## Setup and commands
 
-Install **uv 0.9.26** using the [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/).
-The required uv version is recorded in `[tool.uv]`; CI reads that same pin.
+Install uv 0.9.26 or later using the [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/).
+`[tool.uv]` sets that minimum, so Dependabot can run its own uv. CI installs the
+exact version in [.tool-versions](../.tool-versions).
 From the repository root:
 
 ```sh

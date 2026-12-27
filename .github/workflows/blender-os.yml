@@ -42,7 +42,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version-file: pyproject.toml
+          version-file: .tool-versions
           enable-cache: false
       - run: uv sync --locked
       - name: Fetch the pinned official Blender archive
@@ -95,7 +95,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version-file: pyproject.toml
+          version-file: .tool-versions
           enable-cache: false
       - name: Inspect this run attempt and report failed OS jobs
         env:

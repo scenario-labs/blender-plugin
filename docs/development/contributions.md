@@ -228,7 +228,8 @@ review gate and lints the whole Python tree.
 after a release before proposing it, and opens one PR per ecosystem: GitHub
 Actions in workflows and local composite actions (`ci(deps)`, `area:ci`), the
 Node tooling in `package.json` (`chore(deps)`, `area:tooling`; `@types/node`
-stays on the `.nvmrc` major) and the ClusterFuzzLite builder image (`ci(deps)`).
+stays on the `.nvmrc` major), the Python development tools in `pyproject.toml`
+(`chore(deps)`, `area:tooling`) and the ClusterFuzzLite builder image (`ci(deps)`).
 Do not add `include: scope`, which would append a second dependency scope.
 
 Keep third-party action references pinned to a full 40-character commit SHA with
@@ -258,9 +259,9 @@ declarations. This is a line-oriented convention check, not a general YAML
 validator; it does not resolve tags or prove a comment matches its SHA. Review
 upstream release identity and use workflow validation for those separate checks.
 
-Python/SDK updates are not automated and require
-the [dependency bundle procedure](../SDK_BUNDLE.md); adding automatic updates for
-them requires coordinating development pins with the exact packaged wheel bundle.
+Dependabot ignores `scenario-sdk` and `httpx`: bundled packages follow the
+[dependency bundle procedure](../SDK_BUNDLE.md). It also ignores Ruff, whose pin
+changes together with `[tool.ruff].required-version`.
 The repository's Actions settings also require full-SHA pinning, so GitHub
 refuses a workflow run that references an unpinned action. Local checks do not
 prove that GitHub's administrative gates are enabled.

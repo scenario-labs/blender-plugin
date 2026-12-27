@@ -1,0 +1,4 @@
+# SPDX-FileCopyrightText: 2026 Scenario Inc.
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The uv version CI installs. pyproject.toml only sets a minimum, so Dependabot can run its own uv.
+uv 0.9.26

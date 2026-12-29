@@ -123,8 +123,9 @@ gh api repos/scenario-labs/blender-plugin --jq '{allow_squash_merge,allow_merge_
 | Fork PR workflow approval | `all_external_contributors` |
 | Immutable releases | Enabled on 2026-10-13 after 0.10.0 was published and verified (#36); not enforced by the owner. 0.10.0 predates the setting and is not itself immutable. |
 
-[Dependabot](../.github/dependabot.yml) updates Actions, Node tooling, Python
-development tools and the ClusterFuzzLite image weekly, seven days after each
+[Dependabot](../.github/dependabot.yml) updates Actions and the ClusterFuzzLite
+image weekly, seven days after each release at the earliest. A weekly job of
+Scenario updates Node tooling and Python development tools, three days after each
 release at the earliest. The SDK and the other bundled wheels follow
 [SDK_BUNDLE.md](SDK_BUNDLE.md) instead. Source checks enforce full action SHA pins, and since 2026-10-13
 the repository's Actions settings also refuse an unpinned action. Allowed actions

@@ -60,12 +60,14 @@ def main(argv=None):
     parser.add_argument("--token", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     out = sys.stdout
-    for line in sys.stdin:
+    # MCP messages are UTF-8. The text layer of stdin uses the locale's encoding, which is
+    # the ANSI code page for a pipe on Windows: it would garble or refuse non-ASCII text.
+    for line in sys.stdin.buffer:
         line = line.strip()
         if not line:
             continue
         try:
-            message = json.loads(line)
+            message = json.loads(line.decode("utf-8"))
         except ValueError as err:
             out.write(
                 json.dumps(

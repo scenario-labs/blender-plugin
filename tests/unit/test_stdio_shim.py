@@ -86,3 +86,43 @@ def test_shim_reaches_blender_directly_when_a_proxy_is_configured():
         for server in servers:
             server.shutdown()
             server.server_close()
+
+
+# MCP's stdio messages are UTF-8, but Windows gives Python's text pipes the ANSI code page.
+# cp1252 garbles the accents and Japanese here, and has no character at all for one byte of
+# the closing quote.
+def test_shim_reads_utf8_whatever_the_encoding_of_its_pipes():
+    received = []
+
+    class Recorder(_Stub):
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            received.append(body["params"]["prompt"])
+            payload = json.dumps({"jsonrpc": "2.0", "id": body["id"], "result": {}}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Recorder)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    prompt = "Un éléphant “doré” 象"
+    message = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"prompt": prompt}}
+    # A line that is not UTF-8 is refused without ending the bridge.
+    lines = b"\xff\n" + json.dumps(message, ensure_ascii=False).encode("utf-8") + b"\r\n"
+    try:
+        proc = subprocess.run(
+            [sys.executable, str(SHIM), "--url", f"http://127.0.0.1:{server.server_port}/mcp"],
+            input=lines,
+            capture_output=True,
+            timeout=20,
+            env={**os.environ, "PYTHONUTF8": "0", "PYTHONIOENCODING": "cp1252"},
+        )
+        assert proc.returncode == 0, proc.stderr.decode(errors="replace")
+        assert received == [prompt]
+        refused, answered = [json.loads(line) for line in proc.stdout.splitlines()]
+        assert refused["error"]["code"] == -32700
+        assert answered == {"jsonrpc": "2.0", "id": 1, "result": {}}
+    finally:
+        server.shutdown()
+        server.server_close()

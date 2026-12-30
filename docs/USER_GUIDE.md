@@ -845,8 +845,8 @@ takes a reference video. The look, reference frames and first frame are in the
   [camera path](#camera-path) if you want one, then **Capture and upload
   scene**. The silent clip covers the range shown, without padding or trimming,
   at the size shown, and a chosen [first frame](#first-frame) uploads with it.
-  **Match timeline** sets the model's duration; it doesn't change a clip already
-  uploaded.
+  **Match timeline** sets the camera path duration from the model's duration.
+  It doesn't change a clip already uploaded.
 - **Model**: Seedance, Minimax, Runway Aleph, Gemini, Grok and other
   video-to-video models.
 - **Look** and **Reference frames**: as the look and style images in Render

@@ -119,17 +119,48 @@ class RenderLanesTests(unittest.TestCase):
         self.assertIn("videoFps", hidden)
         before = self.form()
         self.assertTrue(before["parameters"])
+        self.assertNotIn("capture_range_seconds", before)
         self.assertFalse(hidden.intersection(before["parameters"]))
         after = self.form("configure", settings={"parameters": before["parameters"]})
         self.assertEqual(after["parameters"], before["parameters"])
         with self.assertRaisesRegex(ValueError, "not used by Render Image"):
             self.form("configure", settings={"parameters": {"videoFps": 1}})
 
+    def test_mcp_render_video_reports_a_longer_capture_without_changing_duration(self):
+        self.scene.render.fps, self.scene.render.fps_base = 24, 1
+        self.scene.frame_start, self.scene.frame_end = 1, 144
+        self.scene.use_preview_range = False
+        self.form(
+            "configure",
+            lane="render_video",
+            settings={
+                "model_id": "model_minimax-h3",
+                "look": "painted copper",
+                "match_timeline": True,
+                "use_first_frame": False,
+                "parameters": {"duration": 5},
+            },
+        )
+        self.uploaded("render_video")
+        form = self.form(lane="render_video")
+        self.assertEqual(form["parameters"]["duration"], 5)
+        self.assertEqual(form["capture_range_seconds"], 6)
+        self.assertIs(form["range_exceeds_duration"], True)
+        self.assertTrue(form["ready_to_estimate"])
+
+        self.scene.use_preview_range = True
+        self.scene.frame_preview_start, self.scene.frame_preview_end = 1, 120
+        preview = self.form(lane="render_video")
+        self.assertEqual(preview["capture_range_seconds"], 5)
+        self.assertIs(preview["range_exceeds_duration"], False)
+        self.assertEqual(preview["references"], form["references"])
+
     def test_mcp_render_video_inspection_round_trips_numeric_choices(self):
         self.video_lane.model_id = "model_bytedance-seedance-2-0"
         tools = submodule("mcp.tools_scenario")
         before = tools.render_form({"lane": "render_video", "action": "inspect"})
         self.assertIsInstance(before["parameters"]["duration"], str)
+        self.assertIsNone(before["range_exceeds_duration"])  # Auto
         after = tools.render_form(
             {
                 "lane": "render_video",

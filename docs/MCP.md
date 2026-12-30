@@ -294,6 +294,15 @@ scene/first-frame slots. Its `prepare` action requires a GUI for scene captures;
 first-frame file uploads also work headlessly. Result-specific application
 remains separate.
 
+For `render_video`, `match_timeline` links the camera path to the model's
+`parameters.duration`. It does not set the model duration from the timeline.
+`capture_range_seconds` measures the current preview range when enabled,
+otherwise the scene range. `range_exceeds_duration` is true when this range
+is longer than the model duration, or null for Auto or no fixed duration.
+For example, for 144 frames at 24 fps and a 5 s model, set
+`parameters.duration` to 6 if supported and request a new estimate.
+Changing the range does not alter a previously uploaded clip.
+
 ## Client setup
 
 **Connect a client** in the panel writes the entry for you, with the URL of the

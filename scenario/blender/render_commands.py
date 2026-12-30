@@ -122,7 +122,7 @@ def inspect(scene, lane, *, default_applied=False):
             }
         )
     result = generation.build_request(scene, lane, for_estimate=True)
-    return {
+    response = {
         "lane": lane,
         "context_id": runtime.state.job_context_id,
         "model_id": state.model_id,
@@ -148,6 +148,15 @@ def inspect(scene, lane, *, default_applied=False):
         "ready_to_estimate": not (result.errors or result.files or result.captures or result.spark),
         "spark_required": bool(result.spark),
     }
+    if lane == "render_video":
+        # The range a new capture would use, not the length of an earlier upload.
+        seconds = generation.scene_length(scene)
+        duration = generation.model_duration_value(state) if enabled.get("duration") else None
+        response["capture_range_seconds"] = seconds
+        response["range_exceeds_duration"] = (
+            seconds > duration + 1e-6 if duration is not None and duration > 0 else None
+        )
+    return response
 
 
 def _parameter(spec, value):
